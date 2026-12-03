@@ -1,7 +1,6 @@
-"""Train the baseline on CPU and save weights + metrics.
-    python src\\train.py --data_dir data --epochs 10
-"""
+
 import argparse
+import copy
 import json
 import os
 import time
@@ -10,7 +9,7 @@ import numpy as np
 import pandas as pd
 import torch
 import torch.nn as nn
-from sklearn.metrics import classification_report, confusion_matrix
+from sklearn.metrics import classification_report, confusion_matrix, f1_score
 from torch.utils.data import DataLoader, TensorDataset
 
 from config import CLASSES
@@ -33,9 +32,11 @@ def predict(model, x, bs=512):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data_dir", default="data")
-    ap.add_argument("--epochs", type=int, default=10)
+    ap.add_argument("--epochs", type=int, default=15)
     ap.add_argument("--batch", type=int, default=256)
     ap.add_argument("--lr", type=float, default=1e-3)
+    ap.add_argument("--weight_power", type=float, default=0.5,
+                    help="class weight = (N/(5*count))**power; 1.0 = full inverse frequency")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--threads", type=int, default=0, help="0 = PyTorch default")
     ap.add_argument("--out_dir", default="results")
@@ -50,21 +51,35 @@ def main():
 
     xtr, ytr = load_csv(os.path.join(a.data_dir, "mitbih_train.csv"))
     xte, yte = load_csv(os.path.join(a.data_dir, "mitbih_test.csv"))
-    ctr = np.bincount(ytr.numpy(), minlength=5)
-    cte = np.bincount(yte.numpy(), minlength=5)
-    print("train", tuple(xtr.shape), "class counts", ctr.tolist(),
-          f"(N = {100 * ctr[0] / ctr.sum():.1f}%)")
-    print("test ", tuple(xte.shape), "class counts", cte.tolist())
+    ctr_full = np.bincount(ytr.numpy(), minlength=5)
+    print("train", tuple(xtr.shape), "class counts", ctr_full.tolist(),
+          f"(N = {100 * ctr_full[0] / ctr_full.sum():.1f}%)")
+    print("test ", tuple(xte.shape), "class counts",
+          np.bincount(yte.numpy(), minlength=5).tolist())
 
-    weights = torch.tensor(ctr.sum() / (5 * ctr), dtype=torch.float32)
+    # hold out 10% of the training set for validation
+    g = torch.Generator().manual_seed(a.seed)
+    perm = torch.randperm(len(xtr), generator=g)
+    n_val = len(xtr) // 10
+    val_idx, tr_idx = perm[:n_val], perm[n_val:]
+    xval, yval = xtr[val_idx], ytr[val_idx]
+    xtr, ytr = xtr[tr_idx], ytr[tr_idx]
+    print(f"split: train {len(xtr)} | val {len(xval)} | test {len(xte)}")
+
+    ctr = np.bincount(ytr.numpy(), minlength=5)
+    weights = torch.tensor((ctr.sum() / (5 * ctr)) ** a.weight_power, dtype=torch.float32)
+    print("class weights:", [round(float(w), 2) for w in weights])
+
     model = ECGNet()
     n_params = sum(p.numel() for p in model.parameters())
     print(f"parameters: {n_params:,}")
 
     opt = torch.optim.Adam(model.parameters(), lr=a.lr)
+    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=a.epochs)
     loss_fn = nn.CrossEntropyLoss(weight=weights)
     loader = DataLoader(TensorDataset(xtr, ytr), batch_size=a.batch, shuffle=True)
 
+    best_f1, best_ep, best_state = -1.0, 0, None
     t_start = time.perf_counter()
     for ep in range(1, a.epochs + 1):
         model.train()
@@ -75,10 +90,21 @@ def main():
             loss.backward()
             opt.step()
             total += loss.item() * len(xb)
-        acc = (predict(model, xte) == yte).float().mean().item()
+        sched.step()
+        pv = predict(model, xval).numpy()
+        val_acc = float((pv == yval.numpy()).mean())
+        val_f1 = f1_score(yval.numpy(), pv, average="macro")
+        mark = ""
+        if val_f1 > best_f1:
+            best_f1, best_ep, best_state = val_f1, ep, copy.deepcopy(model.state_dict())
+            mark = "  <- best"
         print(f"epoch {ep:2d}/{a.epochs}  loss {total / len(xtr):.4f}  "
-              f"test acc {acc:.4f}  ({time.perf_counter() - t0:.1f}s)")
+              f"val acc {val_acc:.4f}  val macroF1 {val_f1:.4f}  "
+              f"({time.perf_counter() - t0:.1f}s){mark}")
     train_s = time.perf_counter() - t_start
+
+    model.load_state_dict(best_state)
+    print(f"\nusing best epoch {best_ep} (val macroF1 {best_f1:.4f})")
 
     pred = predict(model, xte).numpy()
     y = yte.numpy()
@@ -88,7 +114,8 @@ def main():
 
     torch.save(model.state_dict(), os.path.join(a.out_dir, "ecg_baseline.pt"))
     metrics = {
-        "params": n_params, "epochs": a.epochs, "seed": a.seed,
+        "params": n_params, "epochs": a.epochs, "best_epoch": best_ep,
+        "weight_power": a.weight_power, "seed": a.seed,
         "threads": torch.get_num_threads(), "train_time_s": round(train_s, 1),
         "test_acc": float((pred == y).mean()),
         "macro_f1": rep["macro avg"]["f1-score"],
