@@ -1,0 +1,8 @@
+{
+  "device": "cpu",
+  "threads": 16,
+  "peak_gflops": 519.3650640558654,
+  "bw_gbs": 43.95429230046017,
+  "op_overhead_us": 3.321835002861917,
+  "torch": "2.15.0+cpu"
+}
