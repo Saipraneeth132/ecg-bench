@@ -1,0 +1,40 @@
+{
+  "env": {
+    "time": "2026-12-06T16:28:56",
+    "cpu": "Intel64 Family 6 Model 170 Stepping 4, GenuineIntel",
+    "os": "Windows-11-10.0.26300-SP0",
+    "python": "3.14.2",
+    "torch": "2.15.0+cpu",
+    "default_threads": 16,
+    "rounds": 10
+  },
+  "test_acc": 0.966334734149461,
+  "runs": {
+    "4": {
+      "1": {
+        "p50_us": 251.5,
+        "p95_us": 484.50499999999994,
+        "p99_us": 732.3029999999994,
+        "mean_us": 285.05592,
+        "std_us": 110.08321129015813,
+        "us_per_beat": 251.5,
+        "beats_per_s": 3976.143141153081,
+        "pred_us": null,
+        "p50_round_spread_pct": 42.913505311077394
+      }
+    },
+    "1": {
+      "1": {
+        "p50_us": 240.1,
+        "p95_us": 359.0,
+        "p99_us": 545.4019999999997,
+        "mean_us": 258.73566999999997,
+        "std_us": 60.86348395097917,
+        "us_per_beat": 240.1,
+        "beats_per_s": 4164.931278633902,
+        "pred_us": null,
+        "p50_round_spread_pct": 14.684656416692812
+      }
+    }
+  }
+}

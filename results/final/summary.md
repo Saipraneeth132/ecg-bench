@@ -74,7 +74,7 @@ GPU and NPU percentages are against the CPU peak and are only for scale.
 
 | Threads | PyTorch | ONNX Runtime | OpenVINO |
 |---|---|---|---|
-| 1 | 771.8 | 57.4 | 98.1 |
+| 1 | 240.1 | 57.4 | 98.1 |
 | 2 | 204.2 | 44.6 | 111.8 |
 | 4 | 221.7 | 68.4 | 104.2 |
 | 8 | 330.1 | 74.3 | 116.3 |
