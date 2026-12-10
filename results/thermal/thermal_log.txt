@@ -1,0 +1,47 @@
+﻿**********************
+Windows PowerShell transcript start
+Start time: 20261210101407
+Username: LAPTOP-H5K93JT1\Saipraneeth
+RunAs User: LAPTOP-H5K93JT1\Saipraneeth
+Configuration Name: 
+Machine: LAPTOP-H5K93JT1 (Microsoft Windows NT 10.0.26300.0)
+Host Application: C:\windows\System32\WindowsPowerShell\v1.0\powershell.exe -ExecutionPolicy Bypass -File .\thermal_test.ps1
+Process ID: 19644
+PSVersion: 5.1.26100.9818
+PSEdition: Desktop
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.26100.9818
+BuildVersion: 10.0.26100.9818
+CLRVersion: 4.0.30319.42000
+WSManStackVersion: 3.0
+PSRemotingProtocolVersion: 2.3
+SerializationVersion: 1.1.0.1
+**********************
+=== Cycle 1: idle 5 min, then COLD run ===
+[cold_1 before] 10:19:10 | CPU performance %: 166 | thermal zones: 64C
+
+[cold_1 after] 10:19:38 | CPU performance %: 118 | thermal zones: 73C
+
+=== Cycle 1: CPU stress 5 min, then HOT run ===
+
+[after stress] 10:24:48 | CPU performance %: 130 | thermal zones: 79C
+[hot_1 before] 10:24:50 | CPU performance %: 147 | thermal zones: 76C
+
+[hot_1 after] 10:25:14 | CPU performance %: 143 | thermal zones: 82C
+
+=== Cycle 2: idle 5 min, then COLD run ===
+[cold_2 before] 10:30:19 | CPU performance %: 258 | thermal zones: 95C
+
+[cold_2 after] 10:30:46 | CPU performance %: 260 | thermal zones: 98C
+
+=== Cycle 2: CPU stress 5 min, then HOT run ===
+
+[after stress] 10:35:55 | CPU performance %: 159 | thermal zones: 77C
+[hot_2 before] 10:35:57 | CPU performance %: 110 | thermal zones: 75C
+
+[hot_2 after] 10:36:22 | CPU performance %: 231 | thermal zones: 86C
+
+DONE
+**********************
+Windows PowerShell transcript end
+End time: 20261210103625
+**********************
