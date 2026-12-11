@@ -1,0 +1,30 @@
+﻿**********************
+Windows PowerShell transcript start
+Start time: 20261211095335
+Username: LAPTOP-H5K93JT1\Saipraneeth
+RunAs User: LAPTOP-H5K93JT1\Saipraneeth
+Configuration Name: 
+Machine: LAPTOP-H5K93JT1 (Microsoft Windows NT 10.0.26300.0)
+Host Application: C:\windows\System32\WindowsPowerShell\v1.0\powershell.exe
+Process ID: 27496
+PSVersion: 5.1.26100.9818
+PSEdition: Desktop
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.26100.9818
+BuildVersion: 10.0.26100.9818
+CLRVersion: 4.0.30319.42000
+WSManStackVersion: 3.0
+PSRemotingProtocolVersion: 2.3
+SerializationVersion: 1.1.0.1
+**********************
+Transcript started, output file is results\sweep_log.txt
+PS C:\projects\ecg-bench> python src\sweep_width.py --widths 1 2 4 8 --batches 1 4 16 64 256 512 --cpu_threads 1 4 16
+
+PS C:\projects\ecg-bench> cd C:\projects\ecg-bench
+PS C:\projects\ecg-bench> .\.venv\Scripts\Activate.ps1
+PS C:\projects\ecg-bench>
+(.venv) python src\sweep_width.py --widths 1 2 4 8 --batches 1 4 16 64 256 512 --cpu_threads 1 4 16 --out_dir results\widths_run2
+
+PS C:\projects\ecg-bench>
+(.venv) git add .
+
+PS C:\projects\ecg-bench>
