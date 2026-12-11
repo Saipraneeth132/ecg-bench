@@ -180,6 +180,8 @@ def main():
                 return f"{v:,.0f}" if v else "-"
             print(f"{B:>5}{f(row['CPU']):>11}{thr:>7}{f(cell.get('CPU', {}).get('p50_us')):>10}"
                   f"{f(row['GPU']):>10}{f(row['NPU']):>10}{winner:>8}")
+        with open(os.path.join(a.out_dir, "sweep.json"), "w") as fo:
+            json.dump(res, fo, indent=2)
 
     with open(os.path.join(a.out_dir, "sweep.json"), "w") as fo:
         json.dump(res, fo, indent=2)
