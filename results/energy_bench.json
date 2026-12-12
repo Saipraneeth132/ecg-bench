@@ -1,0 +1,77 @@
+{
+  "idle_before_w": 17.808736111111113,
+  "idle_after_w": 17.074916666666667,
+  "idle_mean_w": 17.44182638888889,
+  "results": [
+    {
+      "name": "ORT CPU 1t FP32",
+      "beats": 587904,
+      "elapsed_s": 24.001085199881345,
+      "beats_per_s": 24494.892422735385,
+      "us_per_beat": 40.82483738821533,
+      "gross_w": 27.2970625,
+      "ec_updates": 7,
+      "idle_w": 17.44182638888889,
+      "net_w": 9.855236111111108,
+      "gross_uj_per_beat": 1114.3981377384505,
+      "net_uj_per_beat": 402.3384116585786,
+      "wearable_1hz_mj_per_beat": 17442.22872730055
+    },
+    {
+      "name": "ORT CPU 1t INT8",
+      "beats": 731328,
+      "elapsed_s": 24.000220200046897,
+      "beats_per_s": 30471.720421905586,
+      "us_per_beat": 32.81731343534898,
+      "gross_w": 26.77647916666667,
+      "ec_updates": 6,
+      "idle_w": 17.44182638888889,
+      "net_w": 9.33465277777778,
+      "gross_uj_per_beat": 878.7321095075922,
+      "net_uj_per_beat": 306.3382260184844,
+      "wearable_1hz_mj_per_beat": 17442.13272711491
+    },
+    {
+      "name": "OpenVINO CPU INT8",
+      "beats": 142464,
+      "elapsed_s": 24.005778399994597,
+      "beats_per_s": 5934.571153086711,
+      "us_per_beat": 168.50417228208246,
+      "gross_w": 30.75983333333333,
+      "ec_updates": 6,
+      "idle_w": 17.44182638888889,
+      "net_w": 13.318006944444438,
+      "gross_uj_per_beat": 5183.160255368142,
+      "net_uj_per_beat": 2244.139736620636,
+      "wearable_1hz_mj_per_beat": 17444.07052862551
+    },
+    {
+      "name": "OpenVINO GPU INT8",
+      "beats": 149760,
+      "elapsed_s": 24.00181149994023,
+      "beats_per_s": 6239.529045562787,
+      "us_per_beat": 160.2685062763103,
+      "gross_w": 25.392645833333336,
+      "ec_updates": 5,
+      "idle_w": 17.44182638888889,
+      "net_w": 7.950819444444445,
+      "gross_uj_per_beat": 4069.6414181117084,
+      "net_uj_per_beat": 1274.2659560337545,
+      "wearable_1hz_mj_per_beat": 17443.100654844926
+    },
+    {
+      "name": "OpenVINO NPU INT8",
+      "beats": 35200,
+      "elapsed_s": 24.003290900029242,
+      "beats_per_s": 1466.4655836819907,
+      "us_per_beat": 681.9116732962852,
+      "gross_w": 21.47915625,
+      "ec_updates": 6,
+      "idle_w": 17.44182638888889,
+      "net_w": 4.0373298611111075,
+      "gross_uj_per_beat": 14646.887379429863,
+      "net_uj_per_beat": 2753.102361239334,
+      "wearable_1hz_mj_per_beat": 17444.57949125013
+    }
+  ]
+}
