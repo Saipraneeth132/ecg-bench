@@ -17,11 +17,11 @@ from sklearn.metrics import f1_score
 from config import CLASSES
 
 
-def pytorch_logits(x):
+def pytorch_logits(x, weights):
     import torch
     from model import ECGNet
     m = ECGNet()
-    m.load_state_dict(torch.load("results/ecg_baseline.pt", map_location="cpu"))
+    m.load_state_dict(torch.load(weights, map_location="cpu"))
     m.eval()
     with torch.inference_mode():
         return torch.cat([m(torch.from_numpy(x[i:i + 512])) for i in range(0, len(x), 512)]).numpy()
@@ -48,6 +48,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data_dir", default="data")
     ap.add_argument("--model", default="results/ecg_dyn.onnx")
+    ap.add_argument("--weights", default=os.path.join("results", "ecg_baseline.pt"))
     ap.add_argument("--out", default="results/accuracy_devices.json")
     a = ap.parse_args()
 
@@ -59,7 +60,7 @@ def main():
     L, notes = {}, {}
     ref_name = "PyTorch FP32"
     try:
-        L[ref_name] = pytorch_logits(x)
+        L[ref_name] = pytorch_logits(x, a.weights)
     except Exception as e:
         print("PyTorch reference unavailable (%s); using ONNX Runtime FP32 as reference" % e)
         ref_name = "ONNX Runtime CPU"

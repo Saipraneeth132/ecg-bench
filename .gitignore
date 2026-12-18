@@ -5,3 +5,10 @@ data/
 *.pt
 *.onnx
 .vscode/
+
+# Derived benchmark artifacts -- regenerate with the scripts in src/.
+# results/final/comparison.png is the one canonical committed figure.
+results/**/*.npy
+results/**/*.txt
+results/**/*.png
+!results/final/comparison.png

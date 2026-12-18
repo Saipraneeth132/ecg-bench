@@ -1,5 +1,5 @@
 $ErrorActionPreference = "Stop"
-Set-Location C:\projects\ecg-bench
+Set-Location $PSScriptRoot
 $py = ".\.venv\Scripts\python.exe"
 $T = "1","2","4","8","16"
 $B = "1","2","4","8","16","32","64","128","256","512"

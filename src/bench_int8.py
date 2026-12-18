@@ -1,5 +1,5 @@
-"""INT8 versus FP32: speed (p50 / p99) and accuracy on ONNX Runtime CPU and OpenVINO CPU / GPU / NPU.
-    python src\\bench_int8.py --int8 results\\ecg_int8_minmax.onnx
+﻿"""INT8 versus FP32: speed (p50 / p99) and accuracy on ONNX Runtime CPU and OpenVINO CPU / GPU / NPU.
+    python src\\bench_int8.py --int8 results\\ecg_int8_minmax_uint8_per_channel.onnx
 """
 import argparse
 import json
@@ -47,25 +47,40 @@ def speed_ort(path, B, threads):
     return time_calls(lambda j: sess.run(None, {"beat": bs[j]}), len(bs))
 
 
-def ov_request(core, path, dev, B):
+def ov_request(core, path, dev, B, precision="float32"):
     model = core.read_model(path)
     model.reshape([B, 1, 187])
-    return core.compile_model(model, dev, {"PERFORMANCE_HINT": "LATENCY"}).create_infer_request()
+    props = {"PERFORMANCE_HINT": "LATENCY"}
+    hint = None
+    if precision in ("float32", "float16"):
+        hint = ov.Type.f32 if precision == "float32" else ov.Type.f16
+        props["INFERENCE_PRECISION_HINT"] = hint
+    try:
+        req = core.compile_model(model, dev, props).create_infer_request()
+        return req, (str(hint) if hint else "default")
+    except Exception:
+        if "INFERENCE_PRECISION_HINT" in props:
+            props.pop("INFERENCE_PRECISION_HINT")
+            req = core.compile_model(model, dev, props).create_infer_request()
+            return req, "default(fallback)"
+        raise
 
 
-def speed_ov(core, path, dev, B):
-    req = ov_request(core, path, dev, B)
+def speed_ov(core, path, dev, B, precision="float32"):
+    req, actual = ov_request(core, path, dev, B, precision)
     bs = batches_for(B)
-    return time_calls(lambda j: req.infer({0: bs[j]}), len(bs))
+    m = time_calls(lambda j: req.infer({0: bs[j]}), len(bs))
+    m["precision_actual"] = actual
+    return m
 
 
-def ov_logits_b1(core, path, dev, x):
-    req = ov_request(core, path, dev, 1)
+def ov_logits_b1(core, path, dev, x, precision="float32"):
+    req, actual = ov_request(core, path, dev, 1, precision)
     out = np.empty((len(x), 5), dtype=np.float32)
     for i in range(len(x)):
         req.infer({0: x[i:i + 1]})
         out[i] = req.get_output_tensor(0).data[0]
-    return out
+    return out, actual
 
 
 def metrics(y, pred):
@@ -77,20 +92,26 @@ def metrics(y, pred):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data_dir", default="data")
-    ap.add_argument("--fp32", default="results/ecg_dyn.onnx")
-    ap.add_argument("--int8", default="results/ecg_int8_minmax.onnx")
+    ap.add_argument("--fp32", default=os.path.join("results", "ecg_dyn.onnx"))
+    ap.add_argument("--int8", default=os.path.join("results", "ecg_int8_minmax_uint8_per_channel.onnx"))
     ap.add_argument("--batches", type=int, nargs="+", default=[1, 64, 256])
     ap.add_argument("--devices", nargs="+", default=["CPU", "GPU", "NPU"])
-    ap.add_argument("--out", default="results/int8_bench.json")
+    ap.add_argument("--precision", choices=["float32", "float16"], default="float32",
+                    help="INFERENCE_PRECISION_HINT for OpenVINO devices")
+    ap.add_argument("--out", default=os.path.join("results", "int8_bench.json"))
     a = ap.parse_args()
 
-    res = {"speed": [], "accuracy": {}}
+    os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
+    res = {"speed": [], "accuracy": {}, "int8_model": a.int8, "precision_requested": a.precision}
     print(f"{'engine / device':<18}{'B':>5}{'FP32 p50':>10}{'INT8 p50':>10}{'speedup':>9}{'FP32 p99':>10}{'INT8 p99':>10}")
 
-    def report(label, B, f, i):
+    def report(label, B, f, i, precision=None):
         print(f"{label:<18}{B:>5}{f['p50']:>10.1f}{i['p50']:>10.1f}{f['p50'] / i['p50']:>8.2f}x"
               f"{f['p99']:>10.1f}{i['p99']:>10.1f}")
-        res["speed"].append({"label": label, "batch": B, "fp32": f, "int8": i})
+        row = {"label": label, "batch": B, "fp32": f, "int8": i}
+        if precision:
+            row["precision_requested"] = precision
+        res["speed"].append(row)
 
     for thr in (1, 4):
         for B in a.batches:
@@ -103,10 +124,14 @@ def main():
     for dev in devs:
         for B in a.batches:
             try:
-                report(f"OpenVINO {dev}", B, speed_ov(core, a.fp32, dev, B), speed_ov(core, a.int8, dev, B))
+                report(f"OpenVINO {dev}", B,
+                       speed_ov(core, a.fp32, dev, B, a.precision),
+                       speed_ov(core, a.int8, dev, B, a.precision),
+                       precision=a.precision)
             except Exception as e:
                 print(f"OpenVINO {dev} B={B} failed (INT8 may be unsupported here): {str(e)[:120]}")
-                res["speed"].append({"label": f"OpenVINO {dev}", "batch": B, "error": str(e)[:200]})
+                res["speed"].append({"label": f"OpenVINO {dev}", "batch": B, "precision_requested": a.precision,
+                                     "error": str(e)[:200]})
 
     print("\nAccuracy of the INT8 model on each engine/device (full test set, one beat per call)")
     dt = pd.read_csv(os.path.join(a.data_dir, "mitbih_test.csv"), header=None)
@@ -120,7 +145,8 @@ def main():
     outs["ORT CPU INT8"] = np.concatenate([s8.run(None, {"beat": x[i:i + 512]})[0] for i in range(0, len(x), 512)])
     for dev in devs:
         try:
-            outs[f"OpenVINO {dev} INT8"] = ov_logits_b1(core, a.int8, dev, x)
+            lg, actual = ov_logits_b1(core, a.int8, dev, x, a.precision)
+            outs[f"OpenVINO {dev} INT8 ({actual})"] = lg
         except Exception as e:
             print(f"OpenVINO {dev} INT8 accuracy failed: {str(e)[:120]}")
     print(f"{'model':<22}{'acc':>8}{'macroF1':>9}" + "".join(f"{c:>7}" for c in CLASSES) + f"{'changed':>9}")

@@ -1,4 +1,4 @@
-"""Build summary tables (Markdown) and comparison plots from the final benchmark JSON files.
+﻿"""Build summary tables (Markdown) and comparison plots from the final benchmark JSON files.
     python src\\make_report.py --dir results\\final
 Needs in --dir: pytorch.json, ort.json, ov.json (and peaks_cpu.json for % of peak).
 """
@@ -47,7 +47,7 @@ def table(title, series, fmt, batches, note=""):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--dir", default="results/final")
+    ap.add_argument("--dir", default=os.path.join("results", "final"))
     ap.add_argument("--peaks", default=None)
     a = ap.parse_args()
 
@@ -84,11 +84,16 @@ def main():
         g = fpb * (s["beats_per_s"]) / 1e9
         return f"{g:,.1f}" + (f" ({g / peak * 100:.0f}%)" if peak else "")
 
-    md = ["# ECG benchmark summary (final session)", "",
+    cpu_name = (pt or {}).get("env", {}).get("cpu") or "CPU"
+    pt_acc = (pt or {}).get("test_acc")
+    md = ["# ECG benchmark summary", "",
           f"FLOPs per beat used for GFLOP/s: {fpb:,} (analytic, unfused). "
-          + (f"CPU matmul peak: {peak:,.0f} GFLOP/s." if peak else ""), "",
-          "CPU runtimes show the best thread setting for each batch size. "
-          "Thread count chosen at each batch size (batch: threads):", ""]
+          + (f"CPU matmul peak: {peak:,.0f} GFLOP/s." if peak else ""), ""]
+    if pt_acc is not None:
+        md.append(f"PyTorch reference test accuracy: {pt_acc * 100:.2f}%.")
+        md.append("")
+    md += ["CPU runtimes show the best thread setting for each batch size. "
+           "Thread count chosen at each batch size (batch: threads):", ""]
     for n, t in tag.items():
         md.append(f"- {n}: " + ", ".join(f"{B}: {t[B]}" for B in sorted(t)))
     md.append("")
@@ -163,7 +168,7 @@ def main():
     ax[1, 2].set_xlabel("batch size"); ax[1, 2].set_ylabel("GFLOP/s")
     ax[1, 2].set_title("Effective compute rate"); ax[1, 2].grid(True, which="both", alpha=0.3)
     ax[1, 2].legend(fontsize=7)
-    fig.suptitle("ECG 1D-CNN (9.5k parameters) on Core Ultra 7 155H: CPU, Arc GPU, NPU", y=0.995)
+    fig.suptitle(f"ECG 1D-CNN (9.5k parameters) on {cpu_name}: CPU, OpenVINO GPU, OpenVINO NPU", y=0.995)
     fig.tight_layout()
     png = os.path.join(a.dir, "comparison.png")
     fig.savefig(png, dpi=140)

@@ -1,12 +1,14 @@
-import argparse
+﻿import argparse
 import ctypes
 import json
+import os
 import threading
 import time
 
 import numpy as np
 import onnxruntime as ort
 import openvino as ov
+import pandas as pd
 
 
 class SystemBatteryState(ctypes.Structure):
@@ -98,28 +100,69 @@ def measure_runner(name, step_fn, duration_s, warmup_s=2.0):
     }
 
 
-def make_ort_runner(path, threads, x):
+def make_ort_runner(path, threads, batches):
     so = ort.SessionOptions()
     so.intra_op_num_threads = threads
     sess = ort.InferenceSession(path, so, providers=["CPUExecutionProvider"])
-    return lambda: sess.run(None, {"beat": x})
+    n = len(batches)
+    state = {"i": 0}
+
+    def step():
+        i = state["i"]
+        sess.run(None, {"beat": batches[i % n]})
+        state["i"] = i + 1
+
+    return step
 
 
-def make_ov_runner(core, path, dev, x):
+def make_ov_runner(core, path, dev, batches):
     model = core.read_model(path)
     model.reshape([1, 1, 187])
     req = core.compile_model(model, dev, {"PERFORMANCE_HINT": "LATENCY"}).create_infer_request()
-    return lambda: req.infer({0: x})
+    n = len(batches)
+    state = {"i": 0}
+
+    def step():
+        i = state["i"]
+        req.infer({0: batches[i % n]})
+        state["i"] = i + 1
+
+    return step
+
+
+def load_beats(data_dir):
+    df = pd.read_csv(os.path.join(data_dir, "mitbih_test.csv"), header=None)
+    x = df.iloc[:, :-1].values.astype(np.float32)[:, None, :]
+    return [np.ascontiguousarray(x[i:i + 1]) for i in range(min(512, len(x)))]
+
+
+def summarize_row(r, idle_w):
+    net_w = max(r["gross_w"] - idle_w, 0.0)
+    gross_uj = r["gross_w"] * r["us_per_beat"]
+    net_uj = net_w * r["us_per_beat"]
+    return {
+        **r,
+        "idle_w": idle_w,
+        "net_w": net_w,
+        "gross_uj_per_beat": gross_uj,
+        "net_uj_per_beat": net_uj,
+        # Wearable duty-cycle model: 1 inference per second, device otherwise near-idle.
+        # Units: mJ per beat-event at 1 Hz (mW * 1s = mJ, plus inference net energy).
+        "wearable_1hz_mj_per_event": idle_w * 1000.0 + (net_uj / 1000.0),
+        "wearable_1hz_mj_per_beat_event": idle_w * 1000.0 + (net_uj / 1000.0),
+    }
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--fp32", default="results/ecg_dyn.onnx")
-    ap.add_argument("--int8", default="results/ecg_int8_minmax.onnx")
+    ap.add_argument("--data_dir", default="data")
+    ap.add_argument("--fp32", default=os.path.join("results", "ecg_dyn.onnx"))
+    ap.add_argument("--int8", default=os.path.join("results", "ecg_int8_minmax_uint8_per_channel.onnx"))
     ap.add_argument("--idle_s", type=float, default=18.0)
     ap.add_argument("--run_s", type=float, default=24.0)
     ap.add_argument("--cooldown_s", type=float, default=5.0)
-    ap.add_argument("--out", default="results/energy_bench.json")
+    ap.add_argument("--reps", type=int, default=3, help="measurement repetitions per backend")
+    ap.add_argument("--out", default=os.path.join("results", "energy_bench.json"))
     a = ap.parse_args()
 
     st = read_battery()
@@ -130,58 +173,78 @@ def main():
         print("ERROR: Battery DischargeRate reported 0 W; wait a few seconds on battery and retry.")
         return
 
-    x = np.ascontiguousarray(np.random.default_rng(0).random((1, 1, 187), dtype=np.float32))
+    batches = load_beats(a.data_dir)
     core = ov.Core()
     avail = set(core.available_devices)
 
     targets = [
-        ("ORT CPU 1t FP32", lambda: make_ort_runner(a.fp32, 1, x)),
-        ("ORT CPU 1t INT8", lambda: make_ort_runner(a.int8, 1, x)),
+        ("ORT CPU 1t FP32", lambda: make_ort_runner(a.fp32, 1, batches)),
+        ("ORT CPU 1t INT8", lambda: make_ort_runner(a.int8, 1, batches)),
     ]
     for dev in ("CPU", "GPU", "NPU"):
         if dev in avail:
-            targets.append((f"OpenVINO {dev} INT8", lambda d=dev: make_ov_runner(core, a.int8, d, x)))
+            targets.append((f"OpenVINO {dev} INT8", lambda d=dev: make_ov_runner(core, a.int8, d, batches)))
 
     print(f"Measuring idle baseline ({a.idle_s:.0f}s)...")
     idle_before, ec_idle1 = sample_idle(a.idle_s)
     print(f"Idle before: {idle_before:.2f} W (EC updates: {ec_idle1})")
 
-    rows = []
-    for label, factory in targets:
-        time.sleep(a.cooldown_s)
-        fn = factory()
-        r = measure_runner(label, fn, a.run_s)
-        rows.append(r)
-        print(f"Done {label:<18} -> {r['gross_w']:.2f} W, {r['us_per_beat']:.1f} us/beat (EC updates: {r['ec_updates']})")
+    raw_rows = []
+    for rep in range(1, a.reps + 1):
+        print(f"\n=== repetition {rep}/{a.reps} ===")
+        for label, factory in targets:
+            time.sleep(a.cooldown_s)
+            fn = factory()
+            r = measure_runner(label, fn, a.run_s)
+            r["rep"] = rep
+            raw_rows.append(r)
+            print(f"Done {label:<18} -> {r['gross_w']:.2f} W, {r['us_per_beat']:.1f} us/beat (EC updates: {r['ec_updates']})")
 
     time.sleep(a.cooldown_s)
     idle_after, ec_idle2 = sample_idle(a.idle_s)
     idle_w = 0.5 * (idle_before + idle_after)
-    print(f"Idle after:  {idle_after:.2f} W (mean idle: {idle_w:.2f} W)\n")
+    print(f"\nIdle after:  {idle_after:.2f} W (mean idle: {idle_w:.2f} W)\n")
 
-    print(f"{'backend (B=1)':<20}{'us/beat':>10}{'gross W':>10}{'net W':>9}{'gross uJ':>11}{'net uJ':>10}{'1Hz mJ':>10}")
-    for r in rows:
-        net_w = max(r["gross_w"] - idle_w, 0.0)
-        gross_uj = r["gross_w"] * r["us_per_beat"]
-        net_uj = net_w * r["us_per_beat"]
-        wearable_1hz_mj = idle_w * 1000.0 + (net_uj / 1000.0)
-        r.update(
-            idle_w=idle_w,
-            net_w=net_w,
-            gross_uj_per_beat=gross_uj,
-            net_uj_per_beat=net_uj,
-            wearable_1hz_mj_per_beat=wearable_1hz_mj,
-        )
+    rows = []
+    print(f"{'backend (B=1)':<20}{'us/beat':>10}{'±sd':>8}{'gross W':>10}{'net W':>9}{'gross uJ':>11}{'net uJ':>10}{'1Hz mJ/event':>14}")
+    for label, _ in targets:
+        reps = [r for r in raw_rows if r["name"] == label]
+        if not reps:
+            continue
+        mean = {k: float(np.mean([r[k] for r in reps])) for k in ("us_per_beat", "gross_w", "beats_per_s", "elapsed_s")}
+        sd = {k: float(np.std([r[k] for r in reps], ddof=1)) if len(reps) > 1 else 0.0
+              for k in ("us_per_beat", "gross_w", "beats_per_s", "elapsed_s")}
+        row = summarize_row({
+            "name": label,
+            "reps": len(reps),
+            "beats_per_s": mean["beats_per_s"],
+            "beats_per_s_sd": sd["beats_per_s"],
+            "us_per_beat": mean["us_per_beat"],
+            "us_per_beat_sd": sd["us_per_beat"],
+            "gross_w": mean["gross_w"],
+            "gross_w_sd": sd["gross_w"],
+            "ec_updates": int(sum(r["ec_updates"] for r in reps)),
+            "raw": reps,
+        }, idle_w)
+        rows.append(row)
         print(
-            f"{r['name']:<20}{r['us_per_beat']:>10.1f}{r['gross_w']:>10.2f}"
-            f"{net_w:>9.2f}{gross_uj:>11.1f}{net_uj:>10.1f}{wearable_1hz_mj:>10.2f}"
+            f"{row['name']:<20}{row['us_per_beat']:>10.1f}{row['us_per_beat_sd']:>8.2f}{row['gross_w']:>10.2f}"
+            f"{row['net_w']:>9.2f}{row['gross_uj_per_beat']:>11.1f}{row['net_uj_per_beat']:>10.1f}{row['wearable_1hz_mj_per_event']:>14.2f}"
         )
 
     out_data = {
         "idle_before_w": idle_before,
         "idle_after_w": idle_after,
         "idle_mean_w": idle_w,
+        "reps": a.reps,
+        "methodology": {
+            "input": "real ECG beats from mitbih_test.csv, cycled as batch-1 inputs",
+            "battery_sampling_s": 0.25,
+            "note": "gross/net are whole-system battery measurements; net subtracts mean idle. "
+                    "wearable_1hz_mj_per_event models 1 inference per second plus idle for the rest of the second.",
+        },
         "results": rows,
+        "raw_results": raw_rows,
     }
     with open(a.out, "w") as f:
         json.dump(out_data, f, indent=2)

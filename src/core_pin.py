@@ -1,4 +1,4 @@
-"""Does core type explain the CPU's latency tail?  Pin ONNX Runtime to specific CPU cores and compare.
+﻿"""Does core type explain the CPU's latency tail?  Pin ONNX Runtime to specific CPU cores and compare.
     python src\\core_pin.py
 Runs each configuration in a fresh child process (clean thread state), several times, and reports
 median / p95 / p99 / max latency plus which core type each call finished on.
@@ -126,7 +126,8 @@ def main():
     ap.add_argument("--warmup", type=int, default=300)
     ap.add_argument("--model", default="results/ecg_dyn.onnx")
     ap.add_argument("--batches", type=int, nargs="+", default=[1, 64])
-    ap.add_argument("--reps", type=int, default=2)
+    ap.add_argument("--reps", type=int, default=5)
+    ap.add_argument("--seed", type=int, default=0, help="seed for randomizing config order")
     ap.add_argument("--out", default="results/core_pin.json")
     a = ap.parse_args()
     if a.child:
@@ -138,7 +139,6 @@ def main():
         f"{nm}: {sum(1 for _, c in cmap.values() if c == v)} logical / "
         f"{len({co for co, c in cmap.values() if c == v})} cores" for v, nm in names.items()))
     print("(check: a Core Ultra 7 155H should show P: 12 logical / 6 cores, E: 8 / 8, LP: 2 / 2)\n")
-    allmask = sum(1 << lp for lp in cmap)
     configs = [("1t on one P core", 1, pick(cmap, names, "P", 1))]
     if "E" in names.values():
         configs.append(("1t on one E core", 1, pick(cmap, names, "E", 1)))
@@ -153,10 +153,13 @@ def main():
     configs = [c for c in configs if c[2] is not None]
 
     rows = []
+    rng = np.random.default_rng(a.seed)
     for B in a.batches:
         n = a.n if B == 1 else max(2000, a.n // 8)
         for rep in range(1, a.reps + 1):
-            for label, thr, mask in configs:
+            order = list(configs)
+            rng.shuffle(order)
+            for label, thr, mask in order:
                 cmd = [sys.executable, os.path.abspath(__file__), "--child", "--threads", str(thr),
                        "--mask", hex(mask), "--batch", str(B), "--n", str(n), "--model", a.model]
                 out = subprocess.run(cmd, capture_output=True, text=True)
@@ -172,19 +175,32 @@ def main():
                       f"p99 {r['p99']:>8.1f}  max {r['max']:>9.1f}  p99/p50 {r['p99'] / r['p50']:>5.1f}x  "
                       f"cpus used {r['distinct_cpus']:>2}  [{share}]")
 
-    print("\n===== mean over repetitions (microseconds) =====")
-    print(f"{'batch':>5}  {'configuration':<20}{'p50':>9}{'p95':>9}{'p99':>9}{'p99/p50':>9}{'max':>10}")
+    print("\n===== median over repetitions (microseconds, min..max spread) =====")
+    print(f"{'batch':>5}  {'configuration':<20}{'p50':>9}{'p95':>9}{'p99':>9}{'p99/p50':>9}{'max':>10}{'p50 spread':>14}")
     for B in a.batches:
         for label, *_ in configs:
             rs = [r for r in rows if r["batch"] == B and r["label"] == label]
             if rs:
-                m = {k: float(np.mean([r[k] for r in rs])) for k in ("p50", "p95", "p99", "max")}
-                print(f"{B:>5}  {label:<20}{m['p50']:>9.1f}{m['p95']:>9.1f}{m['p99']:>9.1f}"
-                      f"{m['p99'] / m['p50']:>8.1f}x{m['max']:>10.1f}")
+                med = {k: float(np.median([r[k] for r in rs])) for k in ("p50", "p95", "p99", "max")}
+                p50s = [r["p50"] for r in rs]
+                spread = f"{min(p50s):.1f}..{max(p50s):.1f}"
+                print(f"{B:>5}  {label:<20}{med['p50']:>9.1f}{med['p95']:>9.1f}{med['p99']:>9.1f}"
+                      f"{med['p99'] / med['p50']:>8.1f}x{med['max']:>10.1f}{spread:>14}")
     print("\nFor the unpinned runs, 'by class' above shows how many calls finished on each core type "
           "and the median on each.")
+    summary = {}
+    for B in a.batches:
+        for label, *_ in configs:
+            rs = [r for r in rows if r["batch"] == B and r["label"] == label]
+            if rs:
+                summary.setdefault(str(B), {})[label] = {
+                    k: {"median": float(np.median([r[k] for r in rs])),
+                        "min": float(min(r[k] for r in rs)),
+                        "max": float(max(r[k] for r in rs))}
+                    for k in ("p50", "p95", "p99", "max")}
     with open(a.out, "w") as f:
-        json.dump({"cpu_map": {str(k): v for k, v in cmap.items()}, "rows": rows}, f, indent=2)
+        json.dump({"cpu_map": {str(k): v for k, v in cmap.items()}, "reps": a.reps, "seed": a.seed,
+                   "rows": rows, "summary": summary}, f, indent=2)
     print("saved", a.out)
 
 

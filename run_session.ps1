@@ -1,6 +1,6 @@
 param([string]$Name = "run3")
 $ErrorActionPreference = "Stop"
-Set-Location C:\projects\ecg-bench
+Set-Location $PSScriptRoot
 $py = ".\.venv\Scripts\python.exe"
 $Out = "results\sessions\$Name"
 $T = "1","2","4","8","16"

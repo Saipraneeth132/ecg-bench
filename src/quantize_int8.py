@@ -1,9 +1,11 @@
 """INT8 post-training quantization of the ECG model, with per-class accuracy against FP32.
     python src\\quantize_int8.py
 Static quantization (QDQ format, per-channel INT8 weights) using real training beats for calibration.
-Writes results/ecg_int8_<method>.onnx and results/int8_accuracy.json.
+Writes results/ecg_int8_<method>_<act_type>_<per_tensor|per_channel>.onnx
+and results/int8_accuracy.json (unique per variant, with SHA256 recorded).
 """
 import argparse
+import hashlib
 import json
 import os
 from collections import Counter
@@ -54,6 +56,14 @@ def param_bytes(path):
     return sum(nh.to_array(i).nbytes for i in m.graph.initializer)
 
 
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def peak_activation_elements():
     """Analytic estimate for batch 1: largest (input + output) of any layer, in elements."""
     L, best, cin = 187, 0, 1
@@ -90,7 +100,9 @@ def main():
     x = np.ascontiguousarray(dt.iloc[:, :-1].values.astype(np.float32)[:, None, :])
     y = dt.iloc[:, -1].values.astype(int)
 
-    pre = "results/ecg_fp32_pre.onnx"
+    model_dir = os.path.dirname(a.out) or "."
+    os.makedirs(model_dir, exist_ok=True)
+    pre = os.path.join(model_dir, "ecg_fp32_pre.onnx")
     try:
         quant_pre_process(a.fp32, pre, skip_symbolic_shape=True)
         print("pre-processed FP32 graph (fused layers) ->", pre)
@@ -103,11 +115,14 @@ def main():
     results = {"fp32": metrics(y, ref_pred)}
     results["fp32"]["file_kb"] = os.path.getsize(a.fp32) / 1024
     results["fp32"]["param_kb"] = param_bytes(pre) / 1024
+    results["fp32"]["sha256"] = sha256_file(a.fp32)
     allm = {"fp32": ref}
     methods = {"minmax": CalibrationMethod.MinMax, "percentile": CalibrationMethod.Percentile,
                "entropy": CalibrationMethod.Entropy}
+    variant = f"{a.act_type}_{'per_tensor' if a.per_tensor else 'per_channel'}"
+    outputs = {}
     for m in a.methods:
-        out = f"results/ecg_int8_{m}.onnx"
+        out = os.path.join(model_dir, f"ecg_int8_{m}_{variant}.onnx")
         quantize_static(pre, out, Reader(xc), quant_format=QuantFormat.QDQ,
                         per_channel=not a.per_tensor, weight_type=QuantType.QInt8,
                         activation_type=QuantType.QUInt8 if a.act_type == "uint8" else QuantType.QInt8,
@@ -116,11 +131,13 @@ def main():
         pred = lg.argmax(1)
         r = metrics(y, pred)
         r.update(file_kb=os.path.getsize(out) / 1024, param_kb=param_bytes(out) / 1024, path=out,
+                 sha256=sha256_file(out), variant=variant,
                  changed_vs_fp32=int((pred != ref_pred).sum()),
                  changed_transitions=dict(Counter(f"{CLASSES[p]}->{CLASSES[q]}"
                                                   for p, q in zip(ref_pred[pred != ref_pred], pred[pred != ref_pred]))))
         results[f"int8_{m}"] = r
         allm[f"int8_{m}"] = lg
+        outputs[m] = out
 
     pk = peak_activation_elements()
     print(f"\nModel size (parameter bytes incl. scales): FP32 {results['fp32']['param_kb']:.1f} KB; " +
@@ -137,7 +154,8 @@ def main():
             print(f"changed predictions, {name}: {r['changed_transitions']}")
     results["_meta"] = {"n_test": int(len(y)), "calibration_counts": counts.tolist(),
                         "peak_activation_elements": pk, "act_type": a.act_type,
-                        "per_channel": not a.per_tensor}
+                        "per_channel": not a.per_tensor, "variant": variant,
+                        "outputs": outputs}
     with open(a.out, "w") as f:
         json.dump(results, f, indent=2)
     print("\nsaved", a.out)
