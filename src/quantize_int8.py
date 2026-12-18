@@ -64,6 +64,14 @@ def sha256_file(path):
     return h.hexdigest()
 
 
+
+
+def quant_variant_name(act_type, per_tensor):
+    return f"{act_type}_{'per_tensor' if per_tensor else 'per_channel'}"
+
+
+def quantized_model_path(model_dir, method, act_type, per_tensor):
+    return os.path.join(model_dir, f"ecg_int8_{method}_{quant_variant_name(act_type, per_tensor)}.onnx")
 def peak_activation_elements():
     """Analytic estimate for batch 1: largest (input + output) of any layer, in elements."""
     L, best, cin = 187, 0, 1
@@ -119,10 +127,10 @@ def main():
     allm = {"fp32": ref}
     methods = {"minmax": CalibrationMethod.MinMax, "percentile": CalibrationMethod.Percentile,
                "entropy": CalibrationMethod.Entropy}
-    variant = f"{a.act_type}_{'per_tensor' if a.per_tensor else 'per_channel'}"
+    variant = quant_variant_name(a.act_type, a.per_tensor)
     outputs = {}
     for m in a.methods:
-        out = os.path.join(model_dir, f"ecg_int8_{m}_{variant}.onnx")
+        out = quantized_model_path(model_dir, m, a.act_type, a.per_tensor)
         quantize_static(pre, out, Reader(xc), quant_format=QuantFormat.QDQ,
                         per_channel=not a.per_tensor, weight_type=QuantType.QInt8,
                         activation_type=QuantType.QUInt8 if a.act_type == "uint8" else QuantType.QInt8,

@@ -87,6 +87,7 @@ def main():
     cpu_name = (pt or {}).get("env", {}).get("cpu") or "CPU"
     pt_acc = (pt or {}).get("test_acc")
     md = ["# ECG benchmark summary", "",
+          f"CPU (reported): {cpu_name}", "",
           f"FLOPs per beat used for GFLOP/s: {fpb:,} (analytic, unfused). "
           + (f"CPU matmul peak: {peak:,.0f} GFLOP/s." if peak else ""), ""]
     if pt_acc is not None:
@@ -152,10 +153,15 @@ def main():
     ax[0, 0].legend(fontsize=8)
     for k, Bq in enumerate((1, 256)):
         axis = ax[1, k]
+        plotted = False
         for n, r in sweeps.items():
             ts = sorted(int(t) for t in r if Bq in r[t])
+            if not ts:
+                continue
             axis.plot(ts, [r[str(t)][Bq]["p50_us"] for t in ts], marker="o", label=n)
-        axis.set_xscale("log", base=2); axis.set_yscale("log")
+            plotted = True
+        if plotted:
+            axis.set_xscale("log", base=2); axis.set_yscale("log")
         axis.set_xlabel("CPU threads"); axis.set_ylabel("p50 us")
         axis.set_title(f"CPU thread sweep, batch {Bq}"); axis.grid(True, which="both", alpha=0.3)
     ax[1, 0].legend(fontsize=8)
