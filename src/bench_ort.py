@@ -101,22 +101,29 @@ def main():
     print(f"\n=== {len(timed_configs)} timed configs, {a.rounds} rounds each "
           f"(discarded warmup config: {discarded[0]} threads, batch {discarded[1]}) ===")
     print(f"{'thr':>4}{'B':>5}{'p50 us':>10}{'p95':>10}{'p99':>10}{'us/beat':>10}"
-          f"{'beats/s':>12}{'torch p50':>11}{'speedup':>9}")
+          f"{'beats/s':>12}{'torch p50':>11}{'speedup':>9}{'p50 spread':>12}")
     for t, B in timed_configs:
         label = str(t) if t > 0 else "default"
         batches = [np.ascontiguousarray(x[j * B:(j + 1) * B]) for j in range(min(32, len(x) // B))]
         iters = ITERS.get(B, 300)
-        allts = np.concatenate([time_batches(sessions[t], batches, iters, a.warmup_ms)
-                                for _ in range(a.rounds)])
+        allts, p50s = [], []
+        for _ in range(a.rounds):
+            ts = time_batches(sessions[t], batches, iters, a.warmup_ms)
+            allts.append(ts)
+            p50s.append(float(np.median(ts)))
+        allts = np.concatenate(allts)
         p50, p95, p99 = (float(v) for v in np.percentile(allts, [50, 95, 99]))
+        spread = (max(p50s) - min(p50s)) / np.median(p50s) * 100
         tkey = str(t) if t > 0 else str(torch_default)
         tp50 = torch_runs.get(tkey, {}).get(str(B), {}).get("p50_us")
         sp = f"{tp50 / p50:>8.1f}x" if tp50 else f"{'n/a':>9}"
         print(f"{t:>4}{B:>5}{p50:>10.1f}{p95:>10.1f}{p99:>10.1f}{p50 / B:>10.2f}"
-              f"{B / p50 * 1e6:>12,.0f}{(tp50 or float('nan')):>11.1f}{sp}")
+              f"{B / p50 * 1e6:>12,.0f}{(tp50 or float('nan')):>11.1f}{sp}{spread:>10.1f}%")
         results["runs"].setdefault(label, {})[str(B)] = {
             "p50_us": p50, "p95_us": p95, "p99_us": p99, "us_per_beat": p50 / B,
             "beats_per_s": B / p50 * 1e6, "torch_p50_us": tp50,
+            "p50_round_spread_pct": spread,
+            "p50s_per_round_us": [round(v, 3) for v in p50s],
             "samples_us": [round(float(v), 3) for v in allts]}
     with open(a.out, "w") as f:
         json.dump(results, f, indent=2)

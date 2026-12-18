@@ -1,0 +1,96 @@
+{
+  "PyTorch FP32": {
+    "accuracy": 0.966334734149461,
+    "macro_f1": 0.8511208124876731,
+    "per_class_f1": {
+      "N": 0.9818000774464789,
+      "S": 0.6529884032114184,
+      "V": 0.9142661179698217,
+      "F": 0.7313019390581718,
+      "Q": 0.9752475247524752
+    },
+    "predictions_changed_vs_reference": 0,
+    "max_logit_diff": 0.0,
+    "changed_transitions": {}
+  },
+  "ONNX Runtime CPU": {
+    "accuracy": 0.966334734149461,
+    "macro_f1": 0.8511208124876731,
+    "per_class_f1": {
+      "N": 0.9818000774464789,
+      "S": 0.6529884032114184,
+      "V": 0.9142661179698217,
+      "F": 0.7313019390581718,
+      "Q": 0.9752475247524752
+    },
+    "predictions_changed_vs_reference": 0,
+    "max_logit_diff": 2.193450927734375e-05,
+    "changed_transitions": {}
+  },
+  "OpenVINO CPU": {
+    "accuracy": 0.966334734149461,
+    "macro_f1": 0.8511208124876731,
+    "per_class_f1": {
+      "N": 0.9818000774464789,
+      "S": 0.6529884032114184,
+      "V": 0.9142661179698217,
+      "F": 0.7313019390581718,
+      "Q": 0.9752475247524752
+    },
+    "predictions_changed_vs_reference": 0,
+    "max_logit_diff": 2.193450927734375e-05,
+    "changed_transitions": {}
+  },
+  "OpenVINO GPU": {
+    "accuracy": 0.9663804129362324,
+    "macro_f1": 0.8514076815182078,
+    "per_class_f1": {
+      "N": 0.9818030973451327,
+      "S": 0.6547406082289803,
+      "V": 0.9145797598627787,
+      "F": 0.7313019390581718,
+      "Q": 0.9746130030959752
+    },
+    "predictions_changed_vs_reference": 6,
+    "max_logit_diff": 0.06366109848022461,
+    "changed_transitions": {
+      "S->N": 3,
+      "V->N": 1,
+      "Q->N": 2
+    }
+  },
+  "OpenVINO NPU": {
+    "accuracy": 0.9662890553626896,
+    "macro_f1": 0.8510524943907658,
+    "per_class_f1": {
+      "N": 0.9817719138107488,
+      "S": 0.6529884032114184,
+      "V": 0.9139526911210147,
+      "F": 0.7313019390581718,
+      "Q": 0.9752475247524752
+    },
+    "predictions_changed_vs_reference": 1,
+    "max_logit_diff": 0.047369956970214844,
+    "changed_transitions": {
+      "N->V": 1
+    }
+  },
+  "_meta": {
+    "reference": "PyTorch FP32",
+    "n_beats": 21892,
+    "precision_info": {
+      "CPU": {
+        "INFERENCE_PRECISION_HINT": "<Type: 'float32'>",
+        "EXECUTION_MODE_HINT": "ExecutionMode.PERFORMANCE"
+      },
+      "GPU": {
+        "INFERENCE_PRECISION_HINT": "<Type: 'float16'>",
+        "EXECUTION_MODE_HINT": "ExecutionMode.PERFORMANCE"
+      },
+      "NPU": {
+        "INFERENCE_PRECISION_HINT": "<Type: 'float16'>",
+        "EXECUTION_MODE_HINT": "ExecutionMode.PERFORMANCE"
+      }
+    }
+  }
+}
