@@ -163,7 +163,8 @@ def main():
     results["_meta"] = {"n_test": int(len(y)), "calibration_counts": counts.tolist(),
                         "peak_activation_elements": pk, "act_type": a.act_type,
                         "per_channel": not a.per_tensor, "variant": variant,
-                        "outputs": outputs}
+                        "outputs": outputs,
+                        "dataset_split": "Kaggle MIT-BIH CSV (beat-wise, patient-mixed; no patient IDs in CSV)"}
     with open(a.out, "w") as f:
         json.dump(results, f, indent=2)
     print("\nsaved", a.out)

@@ -127,9 +127,12 @@ def test_make_report_from_mock_json(tmp_path: Path):
         }
     }
     ov = {
+        "precision": "float32",
         "devices": {
             "CPU": {
                 "name": "Test CPU",
+                "precision_requested": "float32",
+                "device_default_precision_hint": "<Type: 'float32'>",
                 "batches": {
                     "1": {"p50_us": 70.0, "p95_us": 80.0, "p99_us": 90.0, "beats_per_s": 14285.0},
                     "64": {"p50_us": 700.0, "p95_us": 800.0, "p99_us": 900.0, "beats_per_s": 91428.0},
@@ -155,7 +158,11 @@ def test_make_report_from_mock_json(tmp_path: Path):
     assert "PyTorch CPU" in summary
     assert "ONNX Runtime CPU" in summary
     assert "OpenVINO CPU" in summary
-    assert "PyTorch reference test accuracy: 96.63%" in summary
+    assert "PyTorch reference test accuracy (same patient-mixed split): 96.63%" in summary
+    assert "beat-wise, patient-mixed" in summary
+    assert "NOT patient-independent" in summary
+    assert "Precision requested" in summary
+    assert "Hint applied (compiled)" in summary
     assert "TestCPU" in summary
     assert (tmp_path / "comparison.png").exists()
     assert (tmp_path / "comparison.png").stat().st_size > 0
@@ -181,3 +188,47 @@ def test_int8_quantization_filename_logic_distinct():
     assert a.endswith("ecg_int8_minmax_uint8_per_channel.onnx")
     assert b.endswith("ecg_int8_minmax_int8_per_channel.onnx")
     assert c.endswith("ecg_int8_minmax_uint8_per_tensor.onnx")
+
+
+def test_results_artifact_schema_and_split_labeling():
+    final = ROOT / "results" / "final"
+    bm = json.loads((final / "baseline_metrics.json").read_text())
+    for k in ["test_acc", "macro_f1", "per_class", "confusion_matrix", "params", "seed", "best_epoch"]:
+        assert k in bm
+    assert 0.0 <= float(bm["test_acc"]) <= 1.0
+    assert 0.0 <= float(bm["macro_f1"]) <= 1.0
+    assert bm["params"] == 9477
+    assert set(bm["per_class"].keys()) == {"N", "S", "V", "F", "Q"}
+
+    acc = json.loads((final / "accuracy_devices.json").read_text())
+    meta = acc["_meta"]
+    assert meta["reference"] in {"PyTorch FP32", "ONNX Runtime CPU"}
+    assert meta["n_beats"] == 21892
+    assert "patient-mixed" in meta["dataset_split"].lower()
+    split_txt = meta["dataset_split"].lower()
+    assert ("not patient-independent" in split_txt) or ("no patient ids" in split_txt) or ("unseen-patient" in split_txt)
+    assert "precision_requested" in meta
+    for dev in ("CPU", "GPU", "NPU"):
+        info = meta["precision_info"][dev]
+        assert "device_default_precision_hint" in info
+
+    for dev_name in ("OpenVINO CPU", "OpenVINO GPU", "OpenVINO NPU"):
+        row = acc[dev_name]
+        assert 0.0 <= float(row["accuracy"]) <= 1.0
+        assert 0.0 <= float(row["macro_f1"]) <= 1.0
+        assert "per_class_f1" in row
+
+    ov = json.loads((final / "ov_fp32.json").read_text())
+    assert ov["precision"] == "float32"
+    assert "dataset_split" in ov
+    assert "patient-mixed" in ov["dataset_split"].lower()
+    for dev in ("CPU", "GPU", "NPU"):
+        d = ov["devices"][dev]
+        assert d["precision_requested"] == "float32"
+        assert "device_default_precision_hint" in d
+
+    summary = (final / "summary.md").read_text(encoding="utf-8")
+    assert "NOT patient-independent" in summary
+    assert "patient-mixed" in summary.lower()
+    assert "Hint applied (compiled)" in summary
+    assert "S (supraventricular) and F (fusion)" in summary or "S/F" in summary

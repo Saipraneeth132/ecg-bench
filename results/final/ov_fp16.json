@@ -21349,7 +21349,7 @@
           ]
         }
       },
-      "precision_actual": "<Type: 'float16'>",
+      "device_default_precision_hint": "<Type: 'float16'>",
       "max_logit_diff": 0.06366109848022461,
       "argmax_agreement": 0.9994959677419355,
       "accuracy": 0.9808467741935484
@@ -46709,7 +46709,7 @@
           ]
         }
       },
-      "precision_actual": "<Type: 'float16'>",
+      "device_default_precision_hint": "<Type: 'float16'>",
       "max_logit_diff": 0.028856515884399414,
       "argmax_agreement": 1.0,
       "accuracy": 0.9803427419354839
@@ -46965,5 +46965,7 @@
       "batch": 16
     },
     "note": "configs timed in seeded random order; first config discarded to absorb cold-start/transition bias; samples_us are raw per-iteration timings"
-  }
+  },
+  "dataset_split": "Kaggle MIT-BIH CSV (beat-wise, patient-mixed; no patient IDs in CSV)",
+  "model_artifact": "results/final/model.onnx"
 }

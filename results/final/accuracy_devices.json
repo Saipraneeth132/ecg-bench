@@ -81,16 +81,22 @@
     "precision_info": {
       "CPU": {
         "INFERENCE_PRECISION_HINT": "<Type: 'float32'>",
-        "EXECUTION_MODE_HINT": "ExecutionMode.PERFORMANCE"
+        "EXECUTION_MODE_HINT": "ExecutionMode.PERFORMANCE",
+        "device_default_precision_hint": "<Type: 'float32'>"
       },
       "GPU": {
         "INFERENCE_PRECISION_HINT": "<Type: 'float16'>",
-        "EXECUTION_MODE_HINT": "ExecutionMode.PERFORMANCE"
+        "EXECUTION_MODE_HINT": "ExecutionMode.PERFORMANCE",
+        "device_default_precision_hint": "<Type: 'float16'>"
       },
       "NPU": {
         "INFERENCE_PRECISION_HINT": "<Type: 'float16'>",
-        "EXECUTION_MODE_HINT": "ExecutionMode.PERFORMANCE"
+        "EXECUTION_MODE_HINT": "ExecutionMode.PERFORMANCE",
+        "device_default_precision_hint": "<Type: 'float16'>"
       }
-    }
+    },
+    "dataset_split": "Kaggle MIT-BIH CSV (beat-wise, patient-mixed; no patient IDs in CSV)",
+    "precision_requested": "not-set (this run predates explicit precision hinting; compiled with PERFORMANCE_HINT=LATENCY only, so device default precision executed: CPU FP32, GPU FP16, NPU FP16)",
+    "precision_note": "GPU/NPU rows reflect FP16 default execution (6 and 1 predictions changed vs FP32 reference). Regenerating with current src/eval_devices.py --precision float32 requests FP32 explicitly: GPU then executes FP32 (0 changed) and NPU falls back to its FP16 default."
   }
 }

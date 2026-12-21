@@ -25359,7 +25359,7 @@
           ]
         }
       },
-      "precision_actual": "<Type: 'float32'>",
+      "device_default_precision_hint": "<Type: 'float32'>",
       "max_logit_diff": 2.0503997802734375e-05,
       "argmax_agreement": 1.0,
       "accuracy": 0.9803427419354839
@@ -50719,10 +50719,11 @@
           ]
         }
       },
-      "precision_actual": "<Type: 'float16'>",
+      "device_default_precision_hint": "<Type: 'float16'>",
       "max_logit_diff": 12.127374649047852,
       "argmax_agreement": 0.9264112903225806,
-      "accuracy": 0.9344758064516129
+      "accuracy": 0.9344758064516129,
+      "precision_numeric_warning": "max|logit diff| 1.21e+01 / argmax agreement 92.64% vs FP32 reference despite FP32 request; requested hint did not execute cleanly on this device (device-default hint reported FP16)"
     },
     "NPU": {
       "name": "Intel(R) AI Boost",
@@ -76079,7 +76080,7 @@
           ]
         }
       },
-      "precision_actual": "<Type: 'float16'>",
+      "device_default_precision_hint": "<Type: 'float16'>",
       "max_logit_diff": 0.028856515884399414,
       "argmax_agreement": 1.0,
       "accuracy": 0.9803427419354839
@@ -193806,5 +193807,7 @@
       "batch": 1
     },
     "note": "configs timed in seeded random order; first config discarded to absorb cold-start/transition bias; samples_us are raw per-iteration timings"
-  }
+  },
+  "dataset_split": "Kaggle MIT-BIH CSV (beat-wise, patient-mixed; no patient IDs in CSV)",
+  "model_artifact": "results/final/model.onnx"
 }

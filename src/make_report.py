@@ -91,13 +91,15 @@ def main():
     pt_acc = (pt or {}).get("test_acc")
     prec = (ovj or {}).get("precision") or (ovj or {}).get("methodology", {}).get("precision_requested")
     md = ["# ECG benchmark summary", "",
+          "Dataset split (evaluation): Kaggle MIT-BIH CSV (beat-wise, patient-mixed; no patient IDs in CSV). NOT patient-independent.",
+          "",
           f"CPU (reported): {cpu_name}", "",
           f"FLOPs per beat used for GFLOP/s: {fpb:,} (analytic, unfused). "
           + (f"CPU matmul peak: {peak:,.0f} GFLOP/s." if peak else ""), ""]
     if pt_acc is not None:
-        md.append(f"PyTorch reference test accuracy: {pt_acc * 100:.2f}%.")
+        md.append(f"PyTorch reference test accuracy (same patient-mixed split): {pt_acc * 100:.2f}%.")
     if prec:
-        md.append(f"OpenVINO benchmark precision (this summary): {prec} (requested/applied via INFERENCE_PRECISION_HINT).")
+        md.append(f"OpenVINO benchmark precision requested (this summary file): {prec} (INFERENCE_PRECISION_HINT at compile time; applied/fallback details are in the agreement/precision table below).")
     md.append("")
     md += ["CPU runtimes show the best thread setting for each batch size. "
            "Thread count chosen at each batch size (batch: threads):", ""]
@@ -145,7 +147,7 @@ def main():
                       + " | ".join(f"{f1.get(c, float('nan')):.3f}" for c in ["N","S","V","F","Q"]) + " | "
                       + f"{row.get('changed_vs_fp32', 0)} |")
         md.append("")
-        md.append("Note: S (supraventricular) and F (fusion) remain the weakest classes despite ~96.6% overall accuracy; this is expected with the class-imbalanced MIT-BIH ECG dataset and patient-mixed split.")
+        md.append("Note: S (supraventricular) and F (fusion) remain the weakest classes despite ~96.6% overall accuracy; this is expected with the class-imbalanced MIT-BIH ECG dataset and this beat-wise, patient-mixed split (not a patient-independent/generalization claim).")
         md.append("")
 
     # thread sweeps
@@ -171,17 +173,40 @@ def main():
     # agreement
     if ovdev:
         md.append("### Output agreement / precision (OpenVINO, first 1,984 test beats)\n\n"
-                  "| Device | Precision requested | Precision actual (reported) | Max logit diff | Argmax agreement |\n|---|---|---|---:|---:|")
+                  "| Device | Precision requested | Hint applied (compiled) | Device default hint | Max logit diff | Argmax agreement |\n"
+                  "|---|---|---|---|---:|---:|")
         for dev, d in ovdev.items():
             if "max_logit_diff" in d:
-                md.append(f"| {dev} | {d.get('precision_requested', prec or '-')} | {d.get('precision_actual','-')} | {d['max_logit_diff']:.2e} | {d['argmax_agreement'] * 100:.2f}% |")
+                applied = d.get('precision_hint_applied', d.get('precision_actual', '-'))
+                fb = d.get('precision_hint_fallback')
+                if fb:
+                    applied = f"{applied} (fallback: hint refused, device default ran)"
+                md.append(f"| {dev} | {d.get('precision_requested', prec or '-')} | {applied} | "
+                          f"{d.get('device_default_precision_hint', '-')} | {d['max_logit_diff']:.2e} | {d['argmax_agreement'] * 100:.2f}% |")
         md.append("")
+        md.append("Semantics: 'Hint applied' is the INFERENCE_PRECISION_HINT on the compiled model; "
+                  "'Device default hint' is the OpenVINO device property before compile. Actual per-op "
+                  "runtime precision is not directly exposed by OpenVINO; rows with large max-logit-diff "
+                  "or low argmax agreement indicate the requested hint did not execute cleanly.")
+        md.append("")
+        for dev, d in ovdev.items():
+            if d.get("precision_numeric_warning"):
+                md.append(f"WARNING ({dev}): {d['precision_numeric_warning']}")
+        md.append("")
+        req_vs_applied = [(dev, d.get('precision_requested', prec),
+                           d.get('precision_hint_applied', d.get('precision_actual'))) for dev, d in ovdev.items()]
+        mismatches = [(dev, r, ap) for dev, r, ap in req_vs_applied
+                      if r and ap and str(r).lower() not in str(ap).lower() and "fallback" not in str(ap)]
+        if mismatches:
+            md.append("Precision note: the requested hint was not the hint reported on the compiled model for: "
+                      + ", ".join(f"{dev} ({r} -> {ap})" for dev, r, ap in mismatches) + ".")
+            md.append("")
 
     # FP16 separate run (if present)
     ov16 = load(os.path.join(a.dir, "ov_fp16.json"))
     if ov16 and ov16.get('devices'):
-        md.append("### OpenVINO FP16-requested run (separate; GPU/NPU)\n")
-        md.append("| Device | Precision requested | Precision actual (reported) | B=1 p50 us | B=64 p50 us | B=256 p50 us | B=64 p50 spread % |")
+        md.append("### OpenVINO FP16-requested run (separate artifact: ov_fp16.json; GPU/NPU)\n")
+        md.append("| Device | Precision requested | Hint applied (compiled) | B=1 p50 us | B=64 p50 us | B=256 p50 us | B=64 p50 spread % |")
         md.append("|---|---|---|---:|---:|---:|---:|")
         for dev, d in ov16['devices'].items():
             b = d.get('batches', {})
@@ -189,7 +214,10 @@ def main():
                 s=b.get(str(B),{}); return s.get('p50_us')
             def f(v): return f"{v:,.1f}" if isinstance(v,(int,float)) else "-"
             s64=b.get('64',{})
-            md.append(f"| {dev} | {ov16.get('precision','float16')} | {d.get('precision_actual','-')} | {f(g(1))} | {f(g(64))} | {f(g(256))} | {f(s64.get('p50_round_spread_pct'))} |")
+            applied = d.get('precision_hint_applied', d.get('precision_actual', '-'))
+            md.append(f"| {dev} | {ov16.get('precision','float16')} | {applied} | {f(g(1))} | {f(g(64))} | {f(g(256))} | {f(s64.get('p50_round_spread_pct'))} |")
+        md.append("")
+        md.append("Note: ov_fp16.json is a separate FP16-requested benchmark artifact; it is not the same as ov_fp32.json (FP32-requested run).")
         md.append("")
 
     # core pin summary if present
@@ -207,13 +235,15 @@ def main():
     md += [
         "## Caveats / methodology notes",
         "",
-        "- **Patient-mixed MIT-BIH split** (standard Kaggle CSV split): results can overestimate generalization to unseen patients.",
-        "- **S/F class weakness:** overall accuracy is ~96.6%, but S and F F1 are materially lower than N/V/Q (see per-class table).",
+        "- **Patient-mixed MIT-BIH split (beat-wise, NOT patient-independent):** uses the standard Kaggle MIT-BIH CSV train/test split. The Kaggle CSVs do not contain patient/record IDs, so unseen-patient generalization cannot be claimed from this artifact.",
+        "- **Minority-class weakness:** overall accuracy is ~96.6%, but S and F F1 are materially lower than N/V/Q (see per-class table).",
+        "- **Future work (not done here):** patient-wise evaluation using the original MIT-BIH/WFDB record split (e.g., DS1/DS2-style inter-patient protocol) is required for clinical-generalization claims.",
         "- **FLOPs are analytic/unfused** (from model structure), not measured hardware FLOPs; useful for relative compute intensity only.",
-        "- **Width sweep uses synthetic/random weights** for speed-shape benchmarking (not trained accuracy).",
-        "- **Precision matters:** CPU/GPU/NPU comparisons should be read with the reported precision (FP32 vs FP16). FP16 runs are reported separately where supported.",
+        "- **Width sweep uses synthetic/random weights** for speed-shape/latency scaling only (not trained accuracy).",
+        "- **Precision matters:** CPU/GPU/NPU comparisons should be read with requested vs applied hint (see agreement table); devices can refuse a hint (fallback) or deviate numerically (see precision warnings). FP16-requested runs are reported separately (ov_fp16.json).",
+        "- **Standalone / Windows-specific measurements:** `bench_energy.py` is a coarse whole-system Windows battery-discharge estimate (not isolated per-rail power). `core_pin.py` is a standalone sanity check (Windows-first). `thermal_test.ps1`/`compare_thermal.py` are standalone thermal checks.",
         "- **check_pt1.json is historical:** it records an earlier checkpoint sanity check and is not the regenerated Phase 3 benchmark output.",
-        "- **Not clinical:** benchmark/research artifact only; not for diagnosis or patient care.",
+        "- **Not clinical:** benchmark/research artifact only; not for diagnosis, triage, or patient care.",
         "",
     ]
 

@@ -101,6 +101,7 @@ def main():
     discarded = configs[0]                       # absorb first-config startup transients
     timed_configs = configs[1:] if len(configs) > 1 else configs
     results = {"env": env, "test_acc": acc, "runs": {},
+               "dataset_split": "Kaggle MIT-BIH CSV (beat-wise, patient-mixed; no patient IDs in CSV)",
                "methodology": {"warmup_ms": a.warmup_ms, "seed": a.seed,
                                "config_order_all": [list(c) for c in configs],
                                "timed_config_order": [list(c) for c in timed_configs],

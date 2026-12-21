@@ -17,17 +17,28 @@ def compile_for(core, path, device, B, cpu_threads=0, precision="float32"):
     model = core.read_model(path)
     model.reshape([B, 1, 187])                     # static shape (NPU needs this)
     props = {"PERFORMANCE_HINT": "LATENCY"}
+    hint = None
     if precision in ("float32", "float16"):
-        props["INFERENCE_PRECISION_HINT"] = ov.Type.f32 if precision == "float32" else ov.Type.f16
+        hint = ov.Type.f32 if precision == "float32" else ov.Type.f16
+        props["INFERENCE_PRECISION_HINT"] = hint
     if device == "CPU" and cpu_threads > 0:
         props["INFERENCE_NUM_THREADS"] = cpu_threads
+    fallback = False
     try:
-        return core.compile_model(model, device, props)
+        compiled = core.compile_model(model, device, props)
     except Exception:
         if "INFERENCE_PRECISION_HINT" not in props:
             raise
         props.pop("INFERENCE_PRECISION_HINT")      # device refused the hint: fall back, but record it
-        return core.compile_model(model, device, props)
+        compiled = core.compile_model(model, device, props)
+        fallback = True                            # hint was NOT applied: device default precision runs
+    applied = "default(fallback)" if fallback else "n/a"
+    if not fallback:
+        try:
+            applied = str(compiled.get_property("INFERENCE_PRECISION_HINT"))
+        except Exception:
+            applied = "unavailable(property)"
+    return compiled, fallback, applied
 
 
 def time_requests(req, batches, iters, warmup_ms):
@@ -46,7 +57,8 @@ def time_requests(req, batches, iters, warmup_ms):
 
 
 def measure(core, path, dev, B, x, rounds, warmup_ms, cpu_threads=0, precision="float32"):
-    req = compile_for(core, path, dev, B, cpu_threads, precision).create_infer_request()
+    compiled, _fb, _applied = compile_for(core, path, dev, B, cpu_threads, precision)
+    req = compiled.create_infer_request()
     batches = [np.ascontiguousarray(x[j * B:(j + 1) * B]) for j in range(min(32, len(x) // B))]
     iters = ITERS.get(B, 300)
     allts, p50s = [], []
@@ -122,14 +134,22 @@ def main():
         name = core.get_property(dev, "FULL_DEVICE_NAME")
         d = {"name": name, "precision_requested": a.precision, "batches": {}}
         try:
-            d["precision_actual"] = str(core.get_property(dev, "INFERENCE_PRECISION_HINT"))
+            d["device_default_precision_hint"] = str(core.get_property(dev, "INFERENCE_PRECISION_HINT"))
         except Exception:
-            d["precision_actual"] = "n/a"
+            d["device_default_precision_hint"] = "n/a"
         results["devices"][dev] = d
         print(f"\n=== {dev}: {name} (LATENCY hint, precision {a.precision}) ===")
         try:
-            md, ag, acc = agreement(compile_for(core, a.model, dev, 64, precision=a.precision),
-                                    x, ref, labels)
+            compiled_probe, fb_probe, applied_probe = compile_for(core, a.model, dev, 64, precision=a.precision)
+            d["precision_hint_applied"] = applied_probe
+            d["precision_hint_fallback"] = bool(fb_probe)
+            md, ag, acc = agreement(compiled_probe, x, ref, labels)
+            if md > 0.5 or ag < 0.99:
+                d["precision_numeric_warning"] = (
+                    f"requested hint {a.precision} produced max|logit diff| {md:.2e} / argmax agreement {ag*100:.2f}% "
+                    f"vs FP32 reference; device default precision may have executed instead")
+            else:
+                d.pop("precision_numeric_warning", None)
             print(f"agreement vs PyTorch (first {len(ref) // 64 * 64} beats): "
                   f"max|logit diff| {md:.2e}, argmax agreement {ag * 100:.2f}%, accuracy {acc * 100:.2f}%")
             d.update(max_logit_diff=md, argmax_agreement=ag, accuracy=acc)
@@ -182,6 +202,8 @@ def main():
         else:
             results["cpu_threads"].setdefault(str(t), {})[str(B)] = s
 
+    results["dataset_split"] = "Kaggle MIT-BIH CSV (beat-wise, patient-mixed; no patient IDs in CSV)"
+    results["model_artifact"] = os.path.basename(a.model)
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
     with open(a.out, "w") as f:
         json.dump(results, f, indent=2)

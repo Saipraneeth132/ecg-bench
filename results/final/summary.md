@@ -1,11 +1,13 @@
 # ECG benchmark summary
 
+Dataset split (evaluation): Kaggle MIT-BIH CSV (beat-wise, patient-mixed; no patient IDs in CSV). NOT patient-independent.
+
 CPU (reported): Intel64 Family 6 Model 170 Stepping 4, GenuineIntel
 
 FLOPs per beat used for GFLOP/s: 1,125,557 (analytic, unfused). CPU matmul peak: 483 GFLOP/s.
 
-PyTorch reference test accuracy: 96.63%.
-OpenVINO benchmark precision (this summary): float32 (requested/applied via INFERENCE_PRECISION_HINT).
+PyTorch reference test accuracy (same patient-mixed split): 96.63%.
+OpenVINO benchmark precision requested (this summary file): float32 (INFERENCE_PRECISION_HINT at compile time; applied/fallback details are in the agreement/precision table below).
 
 CPU runtimes show the best thread setting for each batch size. Thread count chosen at each batch size (batch: threads):
 
@@ -110,7 +112,7 @@ Lower is better; large spread indicates timer/scheduler noise or DVFS/boost effe
 | int8_minmax | 96.60% | 0.8503 | 0.982 | 0.653 | 0.915 | 0.730 | 0.973 | 58 |
 | int8_percentile | 96.40% | 0.8434 | 0.980 | 0.638 | 0.912 | 0.714 | 0.974 | 86 |
 
-Note: S (supraventricular) and F (fusion) remain the weakest classes despite ~96.6% overall accuracy; this is expected with the class-imbalanced MIT-BIH ECG dataset and patient-mixed split.
+Note: S (supraventricular) and F (fusion) remain the weakest classes despite ~96.6% overall accuracy; this is expected with the class-imbalanced MIT-BIH ECG dataset and this beat-wise, patient-mixed split (not a patient-independent/generalization claim).
 
 ### CPU thread sweep, batch 1, p50 (us)
 
@@ -134,18 +136,24 @@ Note: S (supraventricular) and F (fusion) remain the weakest classes despite ~96
 
 ### Output agreement / precision (OpenVINO, first 1,984 test beats)
 
-| Device | Precision requested | Precision actual (reported) | Max logit diff | Argmax agreement |
-|---|---|---|---:|---:|
-| CPU | float32 | <Type: 'float32'> | 2.05e-05 | 100.00% |
-| GPU | float32 | <Type: 'float16'> | 1.21e+01 | 92.64% |
-| NPU | float32 | <Type: 'float16'> | 2.89e-02 | 100.00% |
+| Device | Precision requested | Hint applied (compiled) | Device default hint | Max logit diff | Argmax agreement |
+|---|---|---|---|---:|---:|
+| CPU | float32 | - | <Type: 'float32'> | 2.05e-05 | 100.00% |
+| GPU | float32 | - | <Type: 'float16'> | 1.21e+01 | 92.64% |
+| NPU | float32 | - | <Type: 'float16'> | 2.89e-02 | 100.00% |
 
-### OpenVINO FP16-requested run (separate; GPU/NPU)
+Semantics: 'Hint applied' is the INFERENCE_PRECISION_HINT on the compiled model; 'Device default hint' is the OpenVINO device property before compile. Actual per-op runtime precision is not directly exposed by OpenVINO; rows with large max-logit-diff or low argmax agreement indicate the requested hint did not execute cleanly.
 
-| Device | Precision requested | Precision actual (reported) | B=1 p50 us | B=64 p50 us | B=256 p50 us | B=64 p50 spread % |
+WARNING (GPU): max|logit diff| 1.21e+01 / argmax agreement 92.64% vs FP32 reference despite FP32 request; requested hint did not execute cleanly on this device (device-default hint reported FP16)
+
+### OpenVINO FP16-requested run (separate artifact: ov_fp16.json; GPU/NPU)
+
+| Device | Precision requested | Hint applied (compiled) | B=1 p50 us | B=64 p50 us | B=256 p50 us | B=64 p50 spread % |
 |---|---|---|---:|---:|---:|---:|
-| GPU | float16 | <Type: 'float16'> | 1,007.2 | 1,403.8 | 2,950.9 | 44.6 |
-| NPU | float16 | <Type: 'float16'> | 787.0 | 2,141.9 | 5,043.9 | 43.8 |
+| GPU | float16 | - | 1,007.2 | 1,403.8 | 2,950.9 | 44.6 |
+| NPU | float16 | - | 787.0 | 2,141.9 | 5,043.9 | 43.8 |
+
+Note: ov_fp16.json is a separate FP16-requested benchmark artifact; it is not the same as ov_fp32.json (FP32-requested run).
 
 ### Core-pinning sanity check (median p50 us, min..max across reps)
 
@@ -168,10 +176,12 @@ Note: S (supraventricular) and F (fusion) remain the weakest classes despite ~96
 
 ## Caveats / methodology notes
 
-- **Patient-mixed MIT-BIH split** (standard Kaggle CSV split): results can overestimate generalization to unseen patients.
-- **S/F class weakness:** overall accuracy is ~96.6%, but S and F F1 are materially lower than N/V/Q (see per-class table).
+- **Patient-mixed MIT-BIH split (beat-wise, NOT patient-independent):** uses the standard Kaggle MIT-BIH CSV train/test split. The Kaggle CSVs do not contain patient/record IDs, so unseen-patient generalization cannot be claimed from this artifact.
+- **Minority-class weakness:** overall accuracy is ~96.6%, but S and F F1 are materially lower than N/V/Q (see per-class table).
+- **Future work (not done here):** patient-wise evaluation using the original MIT-BIH/WFDB record split (e.g., DS1/DS2-style inter-patient protocol) is required for clinical-generalization claims.
 - **FLOPs are analytic/unfused** (from model structure), not measured hardware FLOPs; useful for relative compute intensity only.
-- **Width sweep uses synthetic/random weights** for speed-shape benchmarking (not trained accuracy).
-- **Precision matters:** CPU/GPU/NPU comparisons should be read with the reported precision (FP32 vs FP16). FP16 runs are reported separately where supported.
+- **Width sweep uses synthetic/random weights** for speed-shape/latency scaling only (not trained accuracy).
+- **Precision matters:** CPU/GPU/NPU comparisons should be read with requested vs applied hint (see agreement table); devices can refuse a hint (fallback) or deviate numerically (see precision warnings). FP16-requested runs are reported separately (ov_fp16.json).
+- **Standalone / Windows-specific measurements:** `bench_energy.py` is a coarse whole-system Windows battery-discharge estimate (not isolated per-rail power). `core_pin.py` is a standalone sanity check (Windows-first). `thermal_test.ps1`/`compare_thermal.py` are standalone thermal checks.
 - **check_pt1.json is historical:** it records an earlier checkpoint sanity check and is not the regenerated Phase 3 benchmark output.
-- **Not clinical:** benchmark/research artifact only; not for diagnosis or patient care.
+- **Not clinical:** benchmark/research artifact only; not for diagnosis, triage, or patient care.

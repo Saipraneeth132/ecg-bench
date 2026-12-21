@@ -9,9 +9,12 @@ Examples:
 from __future__ import annotations
 
 import argparse
+import json
 import os
+import platform
 import subprocess
 import sys
+from importlib import metadata
 from pathlib import Path
 
 
@@ -23,6 +26,80 @@ def run(cmd: list[str]) -> None:
     printable = " ".join(cmd)
     print(f"\n$ {printable}", flush=True)
     subprocess.run(cmd, cwd=ROOT, check=True)
+
+
+def _pkg_version(name: str) -> str | None:
+    try:
+        return metadata.version(name)
+    except Exception:
+        return None
+
+
+def _git_commit() -> str | None:
+    try:
+        r = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=False)
+        if r.returncode == 0:
+            return r.stdout.strip()
+    except Exception:
+        return None
+    return None
+
+
+def _openvino_devices() -> dict:
+    try:
+        import openvino as ov  # type: ignore
+
+        core = ov.Core()
+        devices = {}
+        for dev in core.available_devices:
+            info = {"name": str(core.get_property(dev, "FULL_DEVICE_NAME"))}
+            for prop in ("INFERENCE_PRECISION_HINT", "EXECUTION_MODE_HINT"):
+                try:
+                    info[prop] = str(core.get_property(dev, prop))
+                except Exception:
+                    pass
+            devices[str(dev)] = info
+        return {"version": getattr(ov, "__version__", None), "devices": devices}
+    except Exception as e:
+        return {"error": str(e)}
+
+
+def collect_environment_manifest() -> dict:
+    packages = {}
+    for name in ["torch", "onnxruntime", "openvino", "numpy", "pandas", "scikit-learn", "onnx", "onnxscript", "matplotlib", "pytest"]:
+        packages[name] = _pkg_version(name)
+    manifest = {
+        "python": {
+            "version": platform.python_version(),
+            "implementation": platform.python_implementation(),
+            "executable": sys.executable,
+        },
+        "os": {
+            "platform": platform.platform(),
+            "system": platform.system(),
+            "release": platform.release(),
+            "version": platform.version(),
+            "machine": platform.machine(),
+        },
+        "hardware": {
+            "processor": platform.processor(),
+            "cpu_count_logical": os.cpu_count(),
+        },
+        "packages": packages,
+        "openvino_runtime": _openvino_devices(),
+        "git_commit": _git_commit(),
+    }
+    try:
+        import torch  # type: ignore
+
+        manifest["torch_runtime"] = {
+            "torch_version": torch.__version__,
+            "cuda_available": bool(torch.cuda.is_available()),
+            "num_threads": int(torch.get_num_threads()),
+        }
+    except Exception as e:
+        manifest["torch_runtime"] = {"error": str(e)}
+    return manifest
 
 
 def main() -> None:
@@ -52,6 +129,7 @@ def main() -> None:
     ov_json = out / "ov.json"
     dyn_onnx = out / "ecg_dyn.onnx"
     int8_json = out / "int8_accuracy.json"
+    manifest_path = out / "environment_manifest.json"
 
     if not args.skip_train:
         run([py, str(SRC / "train.py"), "--data_dir", data_dir, "--out_dir", str(out), "--seed", seed])
@@ -76,6 +154,30 @@ def main() -> None:
     run([py, str(SRC / "quantize_int8.py"), "--data_dir", data_dir, "--fp32", str(dyn_onnx),
          "--out", str(int8_json)])
     run([py, str(SRC / "make_report.py"), "--dir", str(out), "--peaks", str(peaks)])
+
+    manifest = collect_environment_manifest()
+    manifest["pipeline"] = {
+        "data_dir": str(data_dir),
+        "out_dir": str(out),
+        "threads": [int(t) for t in threads],
+        "rounds": int(rounds),
+        "seed": int(seed),
+        "skip_train": bool(args.skip_train),
+        "steps": [
+            "train (unless --skip-train)",
+            "export_onnx",
+            "measure_peaks",
+            "bench_cpu",
+            "bench_ort",
+            "bench_ov",
+            "eval_devices",
+            "quantize_int8",
+            "make_report",
+        ],
+        "not_run_by_pipeline": ["bench_int8.py", "bench_energy.py (Windows-only, standalone)", "core_pin.py (standalone)", "thermal scripts (standalone)"],
+    }
+    manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    print(f"Saved environment manifest: {manifest_path}")
 
     print("\nPipeline complete.")
     print(f"Outputs: {out}")

@@ -121,6 +121,11 @@ def main():
         "macro_f1": rep["macro avg"]["f1-score"],
         "per_class": {c: rep[c] for c in CLASSES},
         "confusion_matrix": confusion_matrix(y, pred).tolist(),
+        "dataset_split": ("Kaggle MIT-BIH CSV train/test files used as provided "
+                          "(beat-wise, patient-mixed; no patient IDs in CSV). "
+                          "NOT patient-independent; unseen-patient generalization not claimed."),
+        "note": ("minority classes S and F are expected to be weaker (class-imbalanced, "
+                 "patient-mixed split); patient-wise DS1/DS2 WFDB evaluation is future work."),
     }
     with open(os.path.join(a.out_dir, "baseline_metrics.json"), "w") as f:
         json.dump(metrics, f, indent=2)
