@@ -20,19 +20,8 @@ from quantize_int8 import quant_variant_name, quantized_model_path
 from stats import percentile_summary
 
 
-def _write_synthetic_csv(path: Path, n: int = 40, seed: int = 0) -> Path:
-    rng = np.random.default_rng(seed)
-    x = rng.standard_normal((n, INPUT_LEN), dtype=np.float32)
-    # ensure all 5 classes appear at least once
-    y = np.arange(n, dtype=np.int64) % N_CLASSES
-    df = pd.DataFrame(np.concatenate([x, y[:, None]], axis=1))
-    df.to_csv(path, header=False, index=False)
-    return path
-
-
-def test_synthetic_csv_fixture_and_model_forward(tmp_path: Path):
-    csv_path = _write_synthetic_csv(tmp_path / "synthetic_test.csv", n=20)
-    df = pd.read_csv(csv_path, header=None)
+def test_synthetic_csv_fixture_and_model_forward(synthetic_csv):
+    df = pd.read_csv(synthetic_csv, header=None)
     assert df.shape == (20, INPUT_LEN + 1)
     x = torch.from_numpy(df.iloc[:, :-1].values.astype(np.float32)).unsqueeze(1)
     y = df.iloc[:, -1].values.astype(np.int64)
