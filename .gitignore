@@ -12,3 +12,5 @@ results/**/*.npy
 results/**/*.txt
 results/**/*.png
 !results/final/comparison.png
+results/seed_sweep/
+.tmp_pytest_final/

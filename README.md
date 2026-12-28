@@ -16,12 +16,12 @@ All latency/throughput values read directly from committed benchmark JSONs; accu
 
 | Runtime / Device & Precision | Params | Model size (MB) | Accuracy (%) | Macro F1 | ΔF1 vs FP32 | p50 (ms) B=1 | p95 (ms) B=1 | Throughput @ B=256 (beats/s) | Speedup vs FP32 PyTorch | Size reduction vs FP32 PyTorch |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| CPU / PyTorch FP32 (baseline) | 9,477 | 0.045 | 96.63 | 0.8511 | 0.0000 | 0.230 | 0.742 | 47,449 | 1.00x | 1.00x |
-| CPU / ONNX Runtime FP32 | 9,477 | 0.037 | 96.63 | 0.8511 | 0.0000 | 0.074 | 0.171 | 39,938 | 3.11x | 1.19x |
-| CPU / OpenVINO FP32 | 9,477 | 0.037 | 96.63 | 0.8511 | 0.0000 | 0.250 | 0.567 | 118,379 | 0.92x | 1.19x |
+| CPU / PyTorch FP32 (baseline) | 9,477 | 0.045 | 96.63 | 0.8511 | 0.0000 | 0.230 | 0.470 | 47,449 | 1.00x | 1.00x |
+| CPU / ONNX Runtime FP32 | 9,477 | 0.037 | 96.63 | 0.8511 | 0.0000 | 0.074 | 0.126 | 39,938 | 3.11x | 1.19x |
+| CPU / OpenVINO FP32 | 9,477 | 0.037 | 96.63 | 0.8511 | 0.0000 | 0.250 | 0.443 | 118,379 | 0.92x | 1.19x |
 | Arc iGPU / OpenVINO FP16 (stable) | 9,477 | 0.037 | 96.64 | 0.8514 | +0.0003 | 1.007 | 3.277 | 86,752 | 0.23x | 1.19x |
 | AI Boost NPU / OpenVINO FP16 (stable) | 9,477 | 0.037 | 96.63 | 0.8511 | -0.0001 | 0.787 | 1.034 | 50,755 | 0.29x | 1.19x |
-| CPU / ONNX Runtime INT8 | 9,477 | 0.021 | 96.60 | 0.8503 | -0.0008 | 0.060 | 0.140 | 68,686* | 3.87x | 2.14x |
+| CPU / ONNX Runtime INT8 | 9,477 | 0.021 | 96.60 | 0.8503 | -0.0008 | 0.060 | 0.099 | 68,686* | 3.87x | 2.14x |
 
 \* INT8 B=256 throughput from `results/final/int8_bench.json` (ORT CPU, 1 thread); the INT8 speed grid uses seeded synthetic inputs for latency scaling only — accuracy is measured on real `mitbih_test.csv` beats. Peak throughput may be higher at larger batches; see `results/final/summary.md` for full sweeps and spread tables.
 
