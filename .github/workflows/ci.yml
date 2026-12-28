@@ -6,14 +6,20 @@ on:
   pull_request:
     branches: [main]
 
+# NOTE: requirements.txt does NOT use the legacy onnxruntime-openvino package
+# (only onnxruntime + openvino), so Python 3.14 wheels are available. CI runs a
+# matrix including the local dev interpreter (3.14) to avoid version drift.
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ['3.12', '3.14']
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: ${{ matrix.python-version }}
       - name: Install dependencies
         run: pip install -r requirements.txt
       - name: Run smoke tests

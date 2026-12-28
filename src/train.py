@@ -42,6 +42,15 @@ def main():
     ap.add_argument("--out_dir", default="results")
     a = ap.parse_args()
 
+    train_csv = os.path.join(a.data_dir, "mitbih_train.csv")
+    test_csv = os.path.join(a.data_dir, "mitbih_test.csv")
+    if not os.path.exists(train_csv) or not os.path.exists(test_csv):
+        raise SystemExit(
+            f"Missing dataset CSV(s) in {a.data_dir}/. Expected: "
+            f"mitbih_train.csv and mitbih_test.csv. See DOWNLOAD.md for Kaggle "
+            f"download instructions and the required directory layout."
+        )
+
     torch.manual_seed(a.seed)
     np.random.seed(a.seed)
     if a.threads > 0:

@@ -76,5 +76,7 @@
       1,
       1576
     ]
-  ]
+  ],
+  "dataset_split": "Kaggle MIT-BIH CSV train/test files used as provided (beat-wise, patient-mixed; no patient IDs in CSV). NOT patient-independent; unseen-patient generalization not claimed.",
+  "note": "minority classes S and F are expected to be weaker (class-imbalanced, patient-mixed split); patient-wise DS1/DS2 WFDB evaluation is future work."
 }

@@ -8,7 +8,25 @@
 ![Tests](https://img.shields.io/badge/Tests-pytest-2ea44f)
 
 Benchmarks a 9,477-parameter 1D CNN for single-beat MIT-BIH ECG classification across Intel Core Ultra 7 155H CPU, Arc iGPU, and AI Boost NPU.
-Main takeaway (verified, FP32-requested Phase 3 rerun on the Kaggle beat-wise/patient-mixed split): **96.63% accuracy / 0.8511 macro F1**; best B=1 latency is **74.0 us** (ORT CPU, 1t) and committed OpenVINO iGPU throughput at B=256 is **288,776 beats/s** (p50 886.5 us; FP32 hint did not execute cleanly on iGPU — see `results/final/ov.json` numeric warning and the Key Results table).
+Main takeaway (verified, Kaggle beat-wise/patient-mixed split; single seed 0): **macro F1 0.8511 / accuracy 96.63%**; per-class F1 N 0.982 / S 0.653 / V 0.914 / F 0.731 / Q 0.975 (S and F are weakest). Best B=1 latency is **74.0 us** (ORT CPU, 1t). iGPU/NPU headline numbers below use the stable FP16-requested run (`results/final/ov_fp16.json`); the FP32-hint iGPU figure is numerically unstable and is footnoted, not headlined.
+
+## FP32 → FP16 → INT8 Pareto Summary (measured)
+
+All latency/throughput values read directly from committed benchmark JSONs; accuracy/Macro F1 from `results/final/accuracy_devices.json` (full 21,892-beat test set, Kaggle patient-mixed split). `ΔF1` is vs. the FP32 PyTorch baseline (macro F1 0.8511). Model sizes: FP32 PyTorch checkpoint `ecg_baseline.pt` = 45.73 KB; FP32/FP16 ONNX `ecg_dyn.onnx` = 38.38 KB; INT8 `ecg_int8_minmax_uint8_per_channel.onnx` = 21.35 KB.
+
+| Runtime / Device & Precision | Params | Model size (MB) | Accuracy (%) | Macro F1 | ΔF1 vs FP32 | p50 (ms) B=1 | p95 (ms) B=1 | Throughput @ B=256 (beats/s) | Speedup vs FP32 PyTorch | Size reduction vs FP32 PyTorch |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| CPU / PyTorch FP32 (baseline) | 9,477 | 0.045 | 96.63 | 0.8511 | 0.0000 | 0.230 | 0.742 | 47,449 | 1.00x | 1.00x |
+| CPU / ONNX Runtime FP32 | 9,477 | 0.037 | 96.63 | 0.8511 | 0.0000 | 0.074 | 0.171 | 39,938 | 3.11x | 1.19x |
+| CPU / OpenVINO FP32 | 9,477 | 0.037 | 96.63 | 0.8511 | 0.0000 | 0.250 | 0.567 | 118,379 | 0.92x | 1.19x |
+| Arc iGPU / OpenVINO FP16 (stable) | 9,477 | 0.037 | 96.64 | 0.8514 | +0.0003 | 1.007 | 3.277 | 86,752 | 0.23x | 1.19x |
+| AI Boost NPU / OpenVINO FP16 (stable) | 9,477 | 0.037 | 96.63 | 0.8511 | -0.0001 | 0.787 | 1.034 | 50,755 | 0.29x | 1.19x |
+| CPU / ONNX Runtime INT8 | 9,477 | 0.021 | 96.60 | 0.8503 | -0.0008 | 0.060 | 0.140 | 68,686* | 3.87x | 2.14x |
+
+\* INT8 B=256 throughput from `results/final/int8_bench.json` (ORT CPU, 1 thread); the INT8 speed grid uses seeded synthetic inputs for latency scaling only — accuracy is measured on real `mitbih_test.csv` beats. Peak throughput may be higher at larger batches; see `results/final/summary.md` for full sweeps and spread tables.
+
+![Pareto: latency vs. Macro F1](docs/pareto_latency_f1.png)
+*Single-stream p50 latency (ms) vs. Macro F1, colored by precision and shaped by device. Points read directly from `results/final/*.json` (no hardcoded numbers).*
 
 ## Hero Visual
 
@@ -19,15 +37,23 @@ Main takeaway (verified, FP32-requested Phase 3 rerun on the Kaggle beat-wise/pa
 
 Full sweeps, spread tables, FP16-requested run, and caveats: [`results/final/summary.md`](results/final/summary.md).
 
-| Device / Runtime | Precision requested | Device-default hint (reported) | B=1 p50 | B=64 p50 | Throughput @ B=256 (measured) | Accuracy / Macro F1 |
-|---|---|---|---|---|---|---|
-| CPU / PyTorch (`torch 2.15.0+cpu`) | FP32 | FP32 | 230.3 us (1t) | 1,853.7 us (16t) | 47,449 beats/s (8t, p50 5,395.3 us) | 96.63% / 0.8511 |
-| CPU / ONNX Runtime 1.32.0 | FP32 | FP32 | 74.0 us (1t) | 1,977.4 us (8t) | 39,938 beats/s (8t, p50 6,409.9 us) | 96.63% / 0.8511 |
-| CPU / OpenVINO 2026.5.0 | FP32 | FP32 | 250.1 us | 1,078.5 us | 118,379 beats/s (p50 2,162.6 us) | 96.63% / 0.8511 |
-| Arc iGPU / OpenVINO 2026.5.0 | FP32 | FP16 (device-default hint) | 183.1 us | 315.0 us | 288,776 beats/s (p50 886.5 us) | 96.64% / 0.8514 |
-| AI Boost NPU / OpenVINO 2026.5.0 | FP32 | FP16 (device-default hint) | 516.1 us | 791.2 us | 146,445 beats/s (p50 1,748.1 us) | 96.63% / 0.8511 |
+| Device / Runtime | Precision requested | B=1 p50 | B=64 p50 | Throughput @ B=256 (measured) | Accuracy / Macro F1 |
+|---|---|---|---|---|---|
+| CPU / PyTorch (`torch 2.15.0+cpu`) | FP32 | 230.3 us (1t) | 1,853.7 us (16t) | 47,449 beats/s (8t, p50 5,395.3 us) | 96.63% / 0.8511 |
+| CPU / ONNX Runtime 1.32.0 | FP32 | 74.0 us (1t) | 1,977.4 us (8t) | 39,938 beats/s (8t, p50 6,409.9 us) | 96.63% / 0.8511 |
+| CPU / OpenVINO 2026.5.0 | FP32 | 250.1 us | 1,078.5 us | 118,379 beats/s (p50 2,162.6 us) | 96.63% / 0.8511 |
+| Arc iGPU / OpenVINO 2026.5.0 | FP16 (stable run) | 1,007.2 us | 1,403.9 us | 86,752 beats/s (p50 2,951.0 us) | 96.64% / 0.8514 |
+| AI Boost NPU / OpenVINO 2026.5.0 | FP16 (stable run) | 787.0 us | 2,142.0 us | 50,755 beats/s (p50 5,043.9 us) | 96.63% / 0.8511 |
 
-*Notes:* "Precision requested" is the INFERENCE_PRECISION_HINT passed at compile time; "Device-default hint (reported)" is the OpenVINO device property read before compile (not per-op runtime ground truth). Latency/throughput cells are measured at B=256 from committed artifacts (`results/final/pytorch.json`, `results/final/ort.json`, `results/final/ov.json`); accuracy cells are full-test-set values from `results/final/accuracy_devices.json`. Peak throughput may be higher at larger batches. The FP32-hint iGPU run carries a numeric warning in `results/final/ov.json` (max-logit-diff 12.13, argmax agreement 92.64% vs FP32 reference), i.e. the FP32 hint did not execute cleanly on iGPU; treat iGPU latency/throughput in `ov_fp32.json`/`ov.json` as numerically unstable — the stable iGPU/NPU comparison is the separate FP16-requested run in `results/final/ov_fp16.json`.
+*Notes:* "Precision requested" is the INFERENCE_PRECISION_HINT passed at compile time. Latency/throughput cells are measured at B=256 from committed artifacts (`results/final/pytorch.json`, `results/final/ort.json`, `results/final/ov.json` for CPU; `results/final/ov_fp16.json` for iGPU/NPU); accuracy cells are full-test-set values from `results/final/accuracy_devices.json`. Peak throughput may be higher at larger batches. The FP32-hint iGPU figure of **288,776 beats/s** at B=256 (p50 886.5 us) in `results/final/ov.json` is **numerically unstable** — the FP32 `INFERENCE_PRECISION_HINT` did not execute cleanly on iGPU (max|logit diff| 12.13, argmax agreement 92.64% vs FP32 reference). It is retained only as a historical caveat and is **not** used as the headline iGPU number; the stable iGPU/NPU comparison above is the FP16-requested run in `results/final/ov_fp16.json`.
+
+## Efficiency & Thermal Profile
+
+- **Roofline (measured, `results/final/peaks_cpu.json`):** CPU matmul peak 483.07 GFLOP/s at 16 threads; memory bandwidth 42.47 GB/s; PyTorch eager op-dispatch overhead ~4.52 us. Ridge point = peak/bandwidth ≈ 11.38 FLOP/byte.
+- **Model compute intensity (analytic, `src/flops.py`):** 1,125,557 FLOPs/beat (unfused) / 1,107,733 (fused); bytes/beat 289,428 (unfused) / 145,044 (fused); operational intensity 3.89 (unfused) / 7.64 (fused) FLOP/byte — both below the ridge, so batch-1 inference is **memory/dispatch-bound, not compute-bound** on this CPU.
+- **Energy (`src/bench_energy.py`):** standalone, Windows-only; requires the laptop to be on battery (AC unplugged) to read live Windows battery-discharge counters. Not run on this plugged-in machine, so **no system/battery-level telemetry is reported here**. When run, it reports whole-system battery discharge (gross/net W, µJ/beat) via idle-baseline subtraction — explicitly *not* isolated SoC/per-rail accelerator power.
+- **Planned next step:** direct watt-level rail profiling on dedicated edge hardware (FPGA / Jetson Orin Nano / Hailo-8).
+- **Thermal:** cold-vs-hot checks live in `src/thermal_test.ps1`, `src/compare_thermal.py`, `src/stress_cpu.py` (standalone); no per-rail power or throttling variance is logged in `results/final`.
 
 ## Verified Environment (this workspace)
 
@@ -140,6 +166,7 @@ python src/make_report.py --dir results/final --peaks results/final/peaks_cpu.js
 
 - **Patient-mixed split (NOT patient-independent):** Uses the standard Kaggle MIT-BIH CSV train/test split. Because patient IDs are not present in the Kaggle CSVs, unseen-patient generalization is not claimed.
 - **Minority-class weakness:** Overall accuracy is 96.63%, but minority classes are weaker (per-class F1: N 0.982, S 0.653, V 0.914, F 0.731, Q 0.975). S/F are materially below N/V/Q.
+- **Multi-seed variance (3 seeds):** macro F1 0.8495 ± 0.0070, accuracy 96.60% ± 0.27% (single-seed headline above uses seed 0). Per-class mean ± std: N 0.9816 ± 0.0016, S 0.6506 ± 0.0198, V 0.9121 ± 0.0093, F 0.7306 ± 0.0007, Q 0.9727 ± 0.0040. Full records: `results/final/baseline_metrics_seed_sweep.json`.
 - **Future work (not done):** Patient-wise evaluation on original MIT-BIH/WFDB records (e.g., DS1/DS2 inter-patient protocol) is required for clinical-generalization claims.
 - **Precision is explicit:** FP32 was requested for the main OV benchmark; device-reported actual precision was CPU FP32, GPU FP16, NPU FP16 (`results/final/ov_fp32.json` / `results/final/accuracy_devices.json`). A separate FP16-requested GPU/NPU run is recorded in `results/final/ov_fp16.json`.
 - **FLOPs/scope:** 1,125,557 FLOPs/beat is an analytic/unfused model-structure count (not measured hardware FLOPs). Width-sweep benchmarking uses synthetic/random weights for shape/latency scaling only, not trained accuracy.
@@ -185,3 +212,10 @@ ecg-bench/
 └── results/
     └── final/               (generated artifacts; includes metrics/bench JSON, plots, logs)
 ```
+
+## Hardware Selection Guide (from measured data)
+
+- **Lowest single-beat latency (real-time wearable triage):** CPU / ONNX Runtime FP32 — B=1 p50 **0.074 ms**, p95 **0.171 ms** (`results/final/ort.json`).
+- **Highest batch throughput (offline screening):** CPU / OpenVINO FP32 — B=256 **118,379 beats/s** (p50 2.16 ms) (`results/final/ov.json`).
+- **Smallest storage footprint / quantization trade-off:** INT8 **21.35 KB** vs FP32 PyTorch **45.73 KB** (2.14x smaller); Macro F1 0.8511 → 0.8503 (ΔF1 -0.0008) (`results/final/int8_accuracy.json`).
+- **Roofline bottleneck (batch size 1):** operational intensity 7.64 FLOP/byte (fused) is below the 11.38 FLOP/byte ridge → **memory/dispatch-bound, not compute-bound** (`results/final/peaks_cpu.json`, `src/flops.py`).
